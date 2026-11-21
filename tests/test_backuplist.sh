@@ -22,6 +22,8 @@ mkacc() {
 }
 mkacc kunde1 live dev
 mkacc kunde2 live
+# Installation gehoert root (Voraussetzung fuer den zentralen Lauf)
+for f in "$X" "$X/backupAll.sh" "$X/exportDB.sh" "$X/dbtools-lib.sh"; do echo "$f root 0" >> "$T/statmap"; done
 LST="$T/zentral.list"
 rootlist() { echo "$1 root 0" >> "$T/statmap"; }
 rootlist "$LST"
@@ -215,10 +217,16 @@ chmod o+w "$X"
 rrun --list "$LST"; rc=$?
 ok "Installationsordner fuer andere schreibbar: Abbruch" "[ $rc -eq 1 ] && grep -q 'schreibbar' $T/stderr && [ ! -d $B ]"
 chmod o-w "$X"
-echo "$X/exportDB.sh kunde1 1001" >> "$T/statmap"
+echo "$X/exportDB.sh daniel 1000" >> "$T/statmap"
 rrun --list "$LST"; rc=$?
-ok "Skript gehoert einem Account aus der Liste: Abbruch" "[ $rc -eq 1 ] && grep -q \"gehört dem Account 'kunde1'\" $T/stderr && [ ! -d $B ] && [ ! -s $T/ru.log ]"
+ok "Skript gehoert nicht root: Abbruch, nichts gesichert" "[ $rc -eq 1 ] && grep -q 'exportDB.sh. gehört nicht root' $T/stderr && [ ! -d $B ] && [ ! -s $T/ru.log ]"
 sed -i '$d' "$T/statmap"
+# gehoert die Lib einem Account (oder sonst nicht root), wird sie gar nicht erst geladen
+echo "$X/dbtools-lib.sh kunde1 1001" >> "$T/statmap"; cp "$X/dbtools-lib.sh" "$T/lib.bak"
+printf 'touch "%s/pwned-lib"\n' "$T" >> "$X/dbtools-lib.sh"
+rrun --list "$LST"; rc=$?
+ok "Lib gehoert einem Account: Abbruch vor dem Laden der Lib" "[ $rc -eq 1 ] && grep -q 'dbtools-lib.sh. gehört nicht root' $T/stderr && [ ! -e $T/pwned-lib ]"
+cp "$T/lib.bak" "$X/dbtools-lib.sh"; sed -i '$d' "$T/statmap"
 rrun --list "$LST"; rc=$?
 ok "Gegenprobe: alles in Ordnung, Lauf geht durch" "[ $rc -eq 0 ]"
 urun --list "$T/ok.list" ; chmod o+w "$X/dbtools-lib.sh"; urun --list "$T/ok.list"; rc=$?

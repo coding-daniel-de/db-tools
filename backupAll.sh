@@ -93,6 +93,29 @@ if [ "$HAVE_LIST" -eq 1 ] && [ "$HAVE_ENVS" -eq 1 ]; then
     exit 1
 fi
 
+# Installation prüfen, bevor irgendetwas davon geladen wird (als root): Ordner, Skripte und Lib müssen
+# root gehören und dürfen für Gruppe und andere nicht schreibbar sein, sonst könnte jemand anderes
+# Code als root ausführen lassen. Bewusst vor dem source und ohne die Lib (stat/id direkt).
+if [ "$(id -u)" = "0" ]; then
+    INSTALL_ERRORS=()
+    for f in "$SCRIPT_DIR" "${SCRIPT_DIR}/backupAll.sh" "${SCRIPT_DIR}/exportDB.sh" "${SCRIPT_DIR}/dbtools-lib.sh"; do
+        f=$(readlink -f "$f")
+        f_uid=$(stat -c %u -- "$f" 2>/dev/null)
+        f_mode=$(stat -c %a -- "$f" 2>/dev/null)
+        if [ "$f_uid" != "0" ]; then
+            INSTALL_ERRORS+=("'${f}' gehört nicht root. Abhilfe: chown -R root:root '${SCRIPT_DIR}'")
+        fi
+        if [ $((8#${f_mode:-777} & 8#022)) -ne 0 ]; then
+            INSTALL_ERRORS+=("'${f}' ist für Gruppe oder andere schreibbar (Rechte ${f_mode:-unbekannt}). Abhilfe: chmod -R go-w '${SCRIPT_DIR}'")
+        fi
+    done
+    if [ "${#INSTALL_ERRORS[@]}" -gt 0 ]; then
+        echo "Fehler: Die Installation ist für den zentralen Lauf als root nicht sicher (sie muss root gehören und darf nur root beschreibbar sein), Abbruch:" >&2
+        printf '  %s\n' "${INSTALL_ERRORS[@]}" >&2
+        exit 1
+    fi
+fi
+
 source "${SCRIPT_DIR}/dbtools-lib.sh" || exit 1
 
 resolve_dirs
@@ -309,29 +332,6 @@ if [ "${#ERRORS[@]}" -gt 0 ]; then
     echo "Fehler in ${LIST_SRC}:" >&2
     printf '  %s\n' "${ERRORS[@]}" >&2
     exit 1
-fi
-
-# --- Sicherheit der Installation (als root): root führt diese Skripte aus ---
-if [ "$ROOT" -eq 1 ]; then
-    for f in "$SCRIPT_DIR" "${SCRIPT_DIR}/backupAll.sh" "${SCRIPT_DIR}/exportDB.sh" "${SCRIPT_DIR}/dbtools-lib.sh"; do
-        f=$(readlink -f "$f")
-        mode=$(file_mode "$f")
-        if [ $((8#${mode:-777} & 8#022)) -ne 0 ]; then
-            ERRORS+=("'${f}' ist für Gruppe oder andere schreibbar (Rechte ${mode}). Abhilfe: chmod go-w '${f}'")
-        fi
-        fowner=$(file_owner "$f")
-        for acc in "${ENTRY_OWNER[@]}"; do
-            if [ -n "$acc" ] && [ "$acc" != "root" ] && [ "$acc" = "$fowner" ]; then
-                ERRORS+=("'${f}' gehört dem Account '${fowner}' aus der Liste, der damit Code als root ausführen könnte. Die Installation muss root oder einem Nutzer gehören, der nicht in der Liste steht")
-                break
-            fi
-        done
-    done
-    if [ "${#ERRORS[@]}" -gt 0 ]; then
-        echo "Fehler: Die Installation ist für den zentralen Lauf als root nicht sicher, Abbruch:" >&2
-        printf '  %s\n' "${ERRORS[@]}" >&2
-        exit 1
-    fi
 fi
 
 # --- Lauf ---

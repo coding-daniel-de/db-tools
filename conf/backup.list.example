@@ -1,0 +1,18 @@
+# Vorlage für die Backup-Liste von backupAll.sh. Kopieren nach backup.list (festnamige Datei) in
+# ~/db-tools-conf/, conf/ oder (nur für root, zentraler Lauf) /etc/db-tools/ und anpassen.
+# Die Liste sagt, was gesichert wird, die dbtools.conf sagt, wie. Steht etwas an beiden Stellen,
+# gewinnt die Liste.
+#
+# Eine Zeile pro Eintrag, Leerzeichen oder Tabs trennen die Felder, # und Leerzeilen werden ignoriert:
+#   <config-ordner>   <env,env,...>   [schlüssel=wert ...]
+# Namen (Umgebung, subdir) nur A-Za-z0-9_-. Pfade ohne Leerzeichen (sonst einen Symlink anlegen).
+# Schlüssel: subdir (Ordnername unter BACKUP_DIR; als root ohne Angabe der Besitzer der Config,
+# als User ohne Angabe flach in BACKUP_DIR).
+#
+# Zentral als root (nur absolute Pfade, die Liste muss root gehören und darf nur root beschreibbar sein):
+#   /home/www-schlossnutzer/db-tools-conf   live,dev,rundgang   subdir=schloss
+#   /home/www-kunde2/db-tools-conf          live
+#
+# Als normaler User (~/ ist erlaubt, eine Zeile mit nur Umgebungen nutzt die normale Config-Suche):
+#   ~/db-tools-conf   live,dev
+#   kunde2
