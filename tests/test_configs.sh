@@ -76,8 +76,8 @@ ok "db-configs ohne Configs: freundlicher Hinweis auf die Vorlage" "grep -q 'Kei
 rm -rf "$T2"
 
 # --- backupAll findet Umgebungen in conf/ ---
-printf 'BACKUP_ENVS="nurconf beide"\nBACKUP_DIR="%s/bk"\n' "$T" > "$C/dbtools.conf"
-( cd "$T/elsewhere" && "$X/backupAll.sh" </dev/null >"$T/out" 2>&1 ); rc=$?
+printf 'BACKUP_DIR="%s/bk"\n' "$T" > "$C/dbtools.conf"
+( cd "$T/elsewhere" && "$X/backupAll.sh" --envs nurconf,beide </dev/null >"$T/out" 2>&1 ); rc=$?
 ok "backupAll: Umgebungen und dbtools.conf aus conf/" "[ $rc -eq 0 ] && ls $T/bk/proj-conf-*.sql.gz >/dev/null 2>&1 && ls $T/bk/proj-neu-*.sql.gz >/dev/null 2>&1"
 
 # --- Installer: Completion idempotent ---

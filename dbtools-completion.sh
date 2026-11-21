@@ -75,7 +75,7 @@ _dbtools_complete() {
 }
 
 _dbtools_complete_export() {
-    _dbtools_complete db "ddev" "--dry-run --no-encrypt --out --configs" "--out:dir"
+    _dbtools_complete db "ddev" "--dry-run --no-encrypt --out --configs --stdout --conf-dir" "--out:dir --conf-dir:dir"
 }
 _dbtools_complete_import() {
     _dbtools_complete db "ddev decrypt" "--from --latest --gunzip --patch --configs" "--from:db"

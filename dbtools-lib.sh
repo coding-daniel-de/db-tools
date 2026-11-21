@@ -5,9 +5,44 @@
 
 # Suchorte für Configs in Rangfolge (höchste zuerst), je einer pro Zeile. Ein weiterer Ordner wäre
 # eine einzelne Zeile hier. Der User-Ordner überschreibt das Globale (Installation), conf/ geht vor
-# dem Root (Übergang, bestehende Configs müssen nicht verschoben werden).
+# dem Root (Übergang, bestehende Configs müssen nicht verschoben werden). /etc/db-tools/ (zentrale
+# Backup-Liste und Einstellungen) ist die letzte Stelle und gilt nur für root. Als root zählt der
+# User-Ordner nur, wenn er root gehört (z. B. sudo ohne -H: HOME ist dann der des Aufrufers).
+# Ist CONF_DIR_ONLY gesetzt (exportDB.sh --conf-dir), gilt nur dieser Ordner.
 conf_dirs() {
-    printf '%s\n' "$(user_conf_dir)" "${SCRIPT_DIR}/conf" "${SCRIPT_DIR}"
+    if [ -n "$CONF_DIR_ONLY" ]; then
+        printf '%s\n' "$CONF_DIR_ONLY"
+        return 0
+    fi
+    local user_dir
+    user_dir=$(user_conf_dir)
+    if ! is_root || [ "$(file_owner_uid "$user_dir")" = "0" ]; then
+        printf '%s\n' "$user_dir"
+    fi
+    printf '%s\n' "${SCRIPT_DIR}/conf" "${SCRIPT_DIR}"
+    if is_root; then printf '%s\n' "/etc/db-tools"; fi
+}
+
+# Läuft das Skript als root? (über id, damit Tests es mit einem Stub steuern können)
+is_root() {
+    [ "$(id -u)" = "0" ]
+}
+
+# Besitzer (Name bzw. uid) und Rechte (oktal) der Datei $1, leer bei Fehler
+file_owner() { stat -c %U -- "$1" 2>/dev/null; }
+file_owner_uid() { stat -c %u -- "$1" 2>/dev/null; }
+file_mode() { stat -c %a -- "$1" 2>/dev/null; }
+
+# Name aus der Backup-Liste (Umgebung, subdir): nur A-Za-z0-9_-, nicht mit - am Anfang
+# (kein ../, keine Verwechslung mit Optionen)
+valid_name() {
+    [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]*$ ]]
+}
+
+# Dateiname eines Dumps zum PREFIX $1 (gemeinsam für exportDB.sh und backupAll.sh, damit beide
+# denselben Namen bilden): <Präfix>-JJJJ-MM-TT-HHUhr.sql.gz
+dump_file_name() {
+    printf '%s-%sUhr.sql.gz' "$1" "$(date +%Y-%m-%d-%H)"
 }
 
 # Der User-Ordner für eigene Configs (db-init-config legt ihn an)
@@ -70,7 +105,7 @@ load_dbtools_conf() {
 # Verzeichnisse für Dumps (DUMP_DIR), DDEV-Dumps (DDEV_DUMP_DIR), Backups (BACKUP_DIR, Fallback
 # DUMP_DIR) und Patch-Dateien (PATCH_DIR)
 # ermitteln: Default (DUMP_DIR: $HOME/sql-dumps, unabhängig vom Ablageort der Skripte), optional überschrieben durch dbtools.conf (geschichtet, siehe load_dbtools_conf; relative Pfade gelten relativ
-# zum Skript-Ordner). BACKUP_ENVS (Liste der Umgebungen für backupAll.sh) wird nur durchgereicht.
+# zum Skript-Ordner). BACKUP_ENVS (veraltet, backupAll.sh meldet es als Fehler) wird nur durchgereicht.
 # DDEV_DUMP_DIR fällt auf DUMP_DIR zurück, wenn es nicht gesetzt ist.
 resolve_dirs() {
     DUMP_DIR="${HOME}/sql-dumps"

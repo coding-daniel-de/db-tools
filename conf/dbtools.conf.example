@@ -6,6 +6,7 @@
 # (DDEV-Exporte landen dann ebenfalls in $HOME/sql-dumps).
 # Relative Pfade gelten relativ zum Ordner der Skripte.
 # Die Datei wird geschichtet geladen (Root, conf/, ~/db-tools-conf/; spätere Werte gewinnen einzeln).
+# Als root zusätzlich /etc/db-tools/dbtools.conf (niedrigste Stufe, nur für root).
 
 # Verzeichnis für SQL-Dumps. Tilde (~) wird von Bash in Anführungszeichen
 # NICHT aufgelöst, stattdessen $HOME verwenden, z. B.:
@@ -19,11 +20,11 @@ PATCH_DIR="$HOME/sql-patches"
 #   DDEV_DUMP_DIR="$HOME/work/docker/00_dumps"
 DDEV_DUMP_DIR=""
 
-# Für backupAll.sh (Cron): Umgebungen, die gesichert werden (Namen der db_<name>.conf,
-# durch Leerzeichen getrennt) und der Zielordner. Ohne BACKUP_DIR gilt DUMP_DIR.
-#   BACKUP_ENVS="live dev kunde2"
+# Für backupAll.sh (Cron): Zielordner der Backups. Ohne BACKUP_DIR gilt DUMP_DIR. Was gesichert wird,
+# steht in der backup.list (oder --envs), nicht hier (BACKUP_ENVS gibt es nicht mehr).
+# Die Liste sagt, was gesichert wird, die dbtools.conf sagt, wie. Steht etwas an beiden Stellen,
+# gewinnt die Liste.
 #   BACKUP_DIR="$HOME/backups"
-BACKUP_ENVS=""
 BACKUP_DIR=""
 
 # Rechte-Warnung: haben Gruppe oder andere irgendein Recht an einer db_<name>.conf (alles außer

@@ -1,8 +1,9 @@
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 setup
 B="$T/backups"
-conf() { printf 'BACKUP_ENVS="%s"\nBACKUP_DIR="%s"\n' "$1" "$2" > "$T/tools/dbtools.conf"; }
-run() { ( cd "$T/elsewhere" && "$T/tools/backupAll.sh" </dev/null >"$T/stdout" 2>"$T/stderr" ); }
+# conf "<envs mit Leerzeichen>" <backup-dir>: BACKUP_DIR setzen, die Umgebungen gehen per --envs (kommagetrennt)
+conf() { ENVS="${1// /,}"; printf 'BACKUP_DIR="%s"\n' "$2" > "$T/tools/dbtools.conf"; }
+run() { ( cd "$T/elsewhere" && "$T/tools/backupAll.sh" --envs "$ENVS" </dev/null >"$T/stdout" 2>"$T/stderr" ); }
 
 # --- exportDB.sh --no-encrypt / --out ---
 ( cd "$T/elsewhere" && "$T/tools/exportDB.sh" test --no-encrypt --out "$T/o1" </dev/null >"$T/out" 2>&1 ); rc=$?
@@ -39,10 +40,11 @@ rm -rf "$B"
 conf "test" "bk-rel"; run
 ok "relatives BACKUP_DIR relativ zum Skript-Ordner" "ls $T/tools/bk-rel/proj-test-*.sql.gz >/dev/null 2>&1"
 rm -rf "$T/tools/bk-rel"
-printf 'BACKUP_ENVS="test"\n' > "$T/tools/dbtools.conf"; run; rc=$?
+ENVS=test; : > "$T/tools/dbtools.conf"; run; rc=$?
 ok "ohne BACKUP_DIR: Fallback auf DUMP_DIR" "[ $rc -eq 0 ] && ls $T/sql-dumps/proj-test-*.sql.gz >/dev/null 2>&1"
 
-# --- keine Umgebungen konfiguriert ---
-rm -f "$T/tools/dbtools.conf"; run; rc=$?
-ok "ohne BACKUP_ENVS: Exit 1 mit Fehlermeldung" "[ $rc -eq 1 ] && grep -q 'BACKUP_ENVS' $T/stderr"
+# --- nichts zu sichern ---
+rm -f "$T/tools/dbtools.conf"
+( cd "$T/elsewhere" && "$T/tools/backupAll.sh" </dev/null >"$T/stdout" 2>"$T/stderr" ); rc=$?
+ok "ohne Liste und ohne --envs: Exit 1, nichts zu sichern" "[ $rc -eq 1 ] && grep -q 'Nichts zu sichern' $T/stderr"
 rm -rf "$T"; exit $PASSFAIL

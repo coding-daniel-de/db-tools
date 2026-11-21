@@ -76,10 +76,10 @@ ok "eine Warnung pro Datei und Lauf" "[ '$once' = 1 ]"
 
 # --- backupAll ---
 chmod 600 "$U/db_nuruser.conf"
-printf 'BACKUP_ENVS="nuruser"\nBACKUP_DIR="%s/bk"\n' "$T" > "$U/dbtools.conf"
-( cd "$T/elsewhere" && "$X/backupAll.sh" </dev/null >"$T/out" 2>&1 ); rc=$?
+printf 'BACKUP_DIR="%s/bk"\n' "$T" > "$U/dbtools.conf"
+( cd "$T/elsewhere" && "$X/backupAll.sh" --envs nuruser </dev/null >"$T/out" 2>&1 ); rc=$?
 ok "backupAll: Umgebung und dbtools.conf aus dem User-Ordner" "[ $rc -eq 0 ] && ls $T/bk/proj-user-*.sql.gz >/dev/null 2>&1"
 chmod 644 "$U/db_nuruser.conf"
-( cd "$T/elsewhere" && "$X/backupAll.sh" </dev/null >"$T/out" 2>&1 ); rc=$?
+( cd "$T/elsewhere" && "$X/backupAll.sh" --envs nuruser </dev/null >"$T/out" 2>&1 ); rc=$?
 ok "backupAll: Rechte-Warnung nur im Fehlerfall sichtbar (Export laeuft sonst still)" "[ $rc -eq 0 ] && [ ! -s $T/out ]"
 rm -rf "$T"; exit $PASSFAIL

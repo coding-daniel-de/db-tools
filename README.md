@@ -124,22 +124,23 @@ Der Import erkennt verschlüsselte Dumps an der Endung `.gpg` und fragt das Pass
 
 #### Automatisches Backup (Cron)
 
-`backupAll.sh` sichert alle Umgebungen aus `BACKUP_ENVS` (Namen der `db_<name>.conf`, durch Leerzeichen getrennt) unverschlüsselt nach `BACKUP_DIR` (ohne Angabe: `DUMP_DIR`), beides in der `dbtools.conf`:
+`backupAll.sh` sichert Datenbank-Umgebungen unverschlüsselt nach `BACKUP_DIR` (in der `dbtools.conf`, ohne Angabe: `DUMP_DIR`). Was gesichert wird, steht in einer `backup.list` oder kommt per `--envs`:
 
 ```
-BACKUP_ENVS="live dev kunde2"
-BACKUP_DIR="$HOME/backups"
+0 2 * * * /pfad/zu/db-tools/backupAll.sh --list /pfad/zu/backup.list
+0 2 * * * /pfad/zu/db-tools/backupAll.sh --envs live,dev,kunde2
 ```
 
-```
-0 2 * * * /pfad/zu/db-tools/backupAll.sh
-```
-
+- **Aufruf:** `--list <datei>` oder `--envs a,b` (Namen der `db_<name>.conf`), beides zusammen ist ein Fehler. Ohne beides wird `backup.list` über die Config-Suche gesucht (wie die `db_*.conf`, erste Fundstelle gewinnt; als root zuletzt auch `/etc/db-tools/`, nie für normale User). Findet sich nichts: Fehler "nichts zu sichern". `BACKUP_ENVS` in der `dbtools.conf` gibt es nicht mehr, steht es noch dort, bricht das Skript mit einem Hinweis auf die passende Zeile ab.
+- **Listenformat:** eine Zeile pro Eintrag, Leerzeichen oder Tabs trennen die Felder, `#`-Zeilen und Leerzeilen werden ignoriert: `<config-ordner> <env,env,...> [schlüssel=wert]`. Eine Zeile mit nur einem Feld (`live,dev`) ist eine Umgebungsliste aus der normalen Config-Suche (nur für normale User). `~/` am Pfadanfang gilt nur für normale User, als root nur absolute Pfade. Pfade mit Leerzeichen gehen nicht (Symlink ohne Leerzeichen anlegen). Namen (Umgebung, `subdir`) nur `A-Za-z0-9_-`. Bisher gibt es den Schlüssel `subdir`, unbekannte Schlüssel sind ein Fehler. Dieselbe Umgebung zweimal im selben Zielordner ist ein Fehler.
+- **Ablage:** als normaler User flach in `BACKUP_DIR`, mit `subdir=name` in `BACKUP_DIR/<name>/db-dumps/`. Als root immer in `BACKUP_DIR/<subdir>/db-dumps/`, ohne `subdir` ist es der Besitzer der Config.
+- **Zentraler Lauf als root:** Der Export läuft pro Eintrag mit den Rechten des Config-Besitzers (`runuser`), der Dump kommt über die Standardausgabe, root komprimiert und schreibt. root lädt nie eine Datei aus einem Account. Beim Start werden geprüft: Die Liste gehört root und ist für Gruppe/andere nicht schreibbar, die Installation (Ordner, `backupAll.sh`, `exportDB.sh`, `dbtools-lib.sh`) ist für Gruppe/andere nicht schreibbar und gehört keinem Account aus der Liste. Sonst Abbruch. Configs im zentralen Lauf dürfen keine Symlinks sein, der `PREFIX` darf nur `A-Za-z0-9._-` enthalten.
+- **Rechte:** `umask 077` in allen Modi, das Skript ruft kein `chown`/`chmod` auf.
 - **Still bei Erfolg:** Das Skript gibt nichts aus, es gibt kein Log. Ob gesichert wurde, zeigt der Backup-Ordner.
 - **Bei Fehlern:** Meldung auf stderr ("2 von 5 fehlgeschlagen: live, kunde2" plus die Ausgabe der betroffenen Exporte) und Exit 1. Ein fehlgeschlagener Export stoppt die übrigen nicht, unvollständige Dateien werden gelöscht.
 - **Benachrichtigung:** Cron wertet den Exit-Code nicht aus, sondern schickt jede Ausgabe per Mail an `MAILTO` (in der Crontab setzen, der Server braucht dafür einen funktionierenden Mailversand). Weil das Skript nur bei Fehlern etwas ausgibt, kommt auch nur dann eine Mail.
 
-Dafür versteht `exportDB.sh` zwei Optionen, die auch einzeln nutzbar sind: `--no-encrypt` (keine Rückfrage zur Verschlüsselung) und `--out <ordner>` (Zielordner, relativ zum aktuellen Ordner, hat Vorrang vor `DUMP_DIR`).
+Dafür versteht `exportDB.sh` Optionen, die auch einzeln nutzbar sind: `--no-encrypt` (keine Rückfrage zur Verschlüsselung), `--out <ordner>` (Zielordner, relativ zum aktuellen Ordner, hat Vorrang vor `DUMP_DIR`), `--conf-dir <ordner>` (Configs nur aus diesem Ordner) und `--stdout` (unkomprimierter Dump auf stdout, Meldungen auf stderr, für den zentralen Lauf).
 
 #### Export aus einem DDEV-Projekt
 

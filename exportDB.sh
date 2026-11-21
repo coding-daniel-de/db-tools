@@ -5,6 +5,8 @@ DRY_RUN=0
 NO_ENCRYPT=0
 SHOW_CONFIGS=0
 OUT_DIR=""
+STDOUT_MODE=0
+CONF_DIR_ONLY=""
 POSITIONAL=()
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -25,6 +27,24 @@ while [ $# -gt 0 ]; do
             OUT_DIR="$2"
             shift
             ;;
+        --stdout)
+            STDOUT_MODE=1
+            ;;
+        --conf-dir)
+            if [ -z "$2" ]; then
+                echo "Fehler: --conf-dir braucht einen Ordner!"
+                exit 1
+            fi
+            CONF_DIR_ONLY="$2"
+            shift
+            ;;
+        --conf-dir=*)
+            CONF_DIR_ONLY="${1#--conf-dir=}"
+            if [ -z "$CONF_DIR_ONLY" ]; then
+                echo "Fehler: --conf-dir braucht einen Ordner!"
+                exit 1
+            fi
+            ;;
         --*)
             echo "Fehler: Unbekannte Option '${1}'!"
             exit 1
@@ -36,6 +56,18 @@ while [ $# -gt 0 ]; do
     shift
 done
 set -- "${POSITIONAL[@]}"
+
+# --stdout (für den zentralen Lauf von backupAll.sh als root): der Dump geht unkomprimiert und
+# unverschlüsselt auf die ursprüngliche Standardausgabe (fd 3), alle Meldungen auf stderr. Keine Datei,
+# keine Rückfragen. Der Aufrufer komprimiert und speichert.
+if [ "$STDOUT_MODE" -eq 1 ]; then
+    if [ -n "$OUT_DIR" ] || [ "$DRY_RUN" -eq 1 ] || [ "$1" = "ddev" ]; then
+        echo "Fehler: --stdout geht nicht zusammen mit --out, --dry-run oder ddev!"
+        exit 1
+    fi
+    NO_ENCRYPT=1
+    exec 3>&1 1>&2
+fi
 
 # Ordner dieses Skripts ermitteln, damit der Aufruf aus jedem Ordner funktioniert
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
@@ -58,13 +90,14 @@ fi
 # Hilfe-Text anzeigen, wenn der erste Parameter komplett fehlt
 if [ -z "$1" ]; then
     echo "Fehler: Bitte gib die Umgebung an!"
-    echo "Nutzung: $0 [umgebung | ddev] [--dry-run] [--no-encrypt] [--out ordner] [--configs]"
+    echo "Nutzung: $0 [umgebung | ddev] [--dry-run] [--no-encrypt] [--out ordner] [--configs] [--stdout] [--conf-dir ordner]"
     echo "Beispiel: $0 dev"
     echo "Beispiel: $0 ddev              (DDEV-Projekt im aktuellen Ordner exportieren)"
     echo "Beispiel: $0 ddev --out ~/dumps    (dito, in einen anderen Ordner)"
     echo "Beispiel: $0 ddev --dry-run    (Befehl nur anzeigen, nicht ausführen)"
     echo "Beispiel: $0 dev --no-encrypt --out ~/backups    (ohne Rückfrage, in einen anderen Ordner)"
     echo "Beispiel: $0 --configs         (vorhandene Umgebungen anzeigen)"
+    echo "Beispiel: $0 dev --stdout --conf-dir ~/db-tools-conf    (unkomprimierter Dump auf stdout, Config nur aus diesem Ordner)"
     echo
     print_configs db
     exit 1
@@ -93,9 +126,12 @@ ask_new_password() {
 # Dump als gzip-Strom auf stdout ausgeben
 # tail -n +2 Entfernt Zeile 1 (MariaDB Sandbox-Kommentar), um '\-' Importfehler auf anderen Systemen zu verhindern
 # DDEV liefert den Dump selbst gzip-komprimiert (ohne Sandbox-Kommentar in Zeile 1)
+# Mit --stdout kommt der Dump unkomprimiert (der Aufrufer komprimiert)
 dump_sql() {
     if [ "$ENV" = "ddev" ]; then
         ddev export-db --gzip </dev/null
+    elif [ "$STDOUT_MODE" -eq 1 ]; then
+        mysqldump -h "$DB_HOST" "${DB_PORT_ARGS[@]}" -u "$DB_USER" -v --opt "$DB_NAME" | tail -n +2
     else
         mysqldump -h "$DB_HOST" "${DB_PORT_ARGS[@]}" -u "$DB_USER" -v --opt "$DB_NAME" | tail -n +2 | gzip
     fi
@@ -123,10 +159,14 @@ ddev_command() {
 # Bei Abbruch (Ctrl+C, SIGTERM) Passwörter leeren und die unvollständige Datei löschen
 abort_export() {
     unset MYSQL_PWD ENC_PASS
-    rm -f "${TARGET_DIR}/${FILE}"
     # Ausgabe nach stderr, denn stdout ist beim unverschlüsselten Export in die Dump-Datei umgeleitet
     echo >&2
-    echo "Export abgebrochen, die unvollständige Datei wurde gelöscht!" >&2
+    if [ "$STDOUT_MODE" -eq 1 ]; then
+        echo "Export abgebrochen, die Ausgabe ist unvollständig!" >&2
+    else
+        rm -f "${TARGET_DIR}/${FILE}"
+        echo "Export abgebrochen, die unvollständige Datei wurde gelöscht!" >&2
+    fi
     exit 130
 }
 
@@ -200,7 +240,7 @@ if [ "$NO_ENCRYPT" -eq 0 ] && ask_yes_no "Dump verschlüsseln? (y/N): "; then
 fi
 
 # Dateiname generieren
-FILE="${PREFIX}-$(date +%Y-%m-%d-%H)Uhr.sql.gz"
+FILE=$(dump_file_name "$PREFIX")
 if [ "$ENCRYPT" -eq 1 ]; then
     FILE="${FILE}.gpg"
 fi
@@ -211,8 +251,8 @@ if [ "$DRY_RUN" -eq 1 ]; then
     exit 0
 fi
 
-# Zielverzeichnis erstellen, falls es nicht existiert
-mkdir -p "$TARGET_DIR"
+# Zielverzeichnis erstellen, falls es nicht existiert (nicht bei --stdout)
+[ "$STDOUT_MODE" -eq 1 ] || mkdir -p "$TARGET_DIR"
 
 # DDEV: auszuführenden Befehl anzeigen
 if [ "$ENV" = "ddev" ]; then
@@ -234,7 +274,9 @@ trap abort_export INT TERM
 
 # Dump ausführen
 # Das gpg-Passwort geht nur über den Dateideskriptor 3 (nie als Argument, sonst per ps sichtbar)
-if [ "$ENCRYPT" -eq 1 ]; then
+if [ "$STDOUT_MODE" -eq 1 ]; then
+    dump_sql >&3
+elif [ "$ENCRYPT" -eq 1 ]; then
     dump_sql \
         | gpg --batch --yes --quiet --pinentry-mode loopback --no-symkey-cache \
               --passphrase-fd 3 --symmetric --cipher-algo AES256 --compress-algo none \
@@ -250,9 +292,15 @@ unset MYSQL_PWD
 unset ENC_PASS
 
 if [ "$STATUS" -ne 0 ]; then
-    rm -f "${TARGET_DIR}/${FILE}"
-    echo "Fehler: Der Export ist fehlgeschlagen, die unvollständige Datei wurde gelöscht!"
+    if [ "$STDOUT_MODE" -eq 1 ]; then
+        echo "Fehler: Der Export ist fehlgeschlagen!"
+    else
+        rm -f "${TARGET_DIR}/${FILE}"
+        echo "Fehler: Der Export ist fehlgeschlagen, die unvollständige Datei wurde gelöscht!"
+    fi
     exit 1
 fi
+
+[ "$STDOUT_MODE" -eq 1 ] && exit 0
 
 echo "Erfolgreich exportiert nach: ${TARGET_DIR}/${FILE}"

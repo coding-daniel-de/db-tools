@@ -1,0 +1,9 @@
+#!/bin/bash
+# Ersatz für runuser: Aufruf "runuser -u <user> -- <befehl ...>" in STUB_RUNUSER_LOG protokollieren
+# und den Befehl direkt (als aktueller User) ausführen. STUB_IN_RUNUSER=1 zeigt dem Befehl, dass er
+# "im Account-Prozess" läuft (Configs mit Nebeneffekt prüfen damit, dass root sie nicht lädt).
+[ "$1" = "-u" ] || { echo "runuser-Stub: erwartet -u <user> -- <befehl>" >&2; exit 2; }
+USER_ARG="$2"; shift 2
+[ "$1" = "--" ] && shift
+[ -n "$STUB_RUNUSER_LOG" ] && echo "$USER_ARG $*" >> "$STUB_RUNUSER_LOG"
+STUB_IN_RUNUSER=1 exec "$@"

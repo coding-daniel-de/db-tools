@@ -1,0 +1,13 @@
+#!/bin/bash
+# Ersatz für stat: echtes stat, aber Besitzer (%U, %u) aus STUB_STAT_MAP überschreiben. Die Datei hat Zeilen
+# "<pfad> <name> <uid>". So lässt sich testen, was nur root anlegen könnte (root-eigene Liste).
+if [ -n "$STUB_STAT_MAP" ] && [ "$1" = "-c" ] && [ "$3" = "--" ]; then
+    line=$(grep -F -- "$4 " "$STUB_STAT_MAP" | tail -n 1 | awk -v p="$4" '$1==p')
+    if [ -n "$line" ]; then
+        case "$2" in
+            %U) echo "$line" | awk '{print $2}'; exit 0 ;;
+            %u) echo "$line" | awk '{print $3}'; exit 0 ;;
+        esac
+    fi
+fi
+exec /usr/bin/stat "$@"
