@@ -11,7 +11,6 @@ Damit die Tools ohne Pfad aufrufbar sind, legt `install.sh` Symlinks in einem Or
 ./install.sh ~/.local/bin     # in einen anderen Ordner
 ./install.sh --path           # dazu ~/bin ohne Rückfrage in den PATH der ~/.bashrc eintragen
 sudo ./install.sh --global    # für alle Accounts eines Servers, siehe "Globale Installation"
-sudo ./install.sh --global    # für alle Accounts eines Servers, siehe "Globale Installation"
 ```
 
 Die Befehle: `db-export` (`exportDB.sh`), `db-import` (`importDB.sh`) und `db-decrypt` (`decryptDB.sh`), `db-send` (`sendDB.sh`) und `db-fetch` (`fetchDB.sh`), `db-configs` (`configsDB.sh`, Übersicht aller Configs) sowie `db-init-config` (`initConfigDB.sh`, legt den User-Ordner `~/db-tools-conf/` an, siehe unten). `backupAll.sh` bekommt keinen Symlink, es läuft per Cron mit vollem Pfad. Der Zielordner wird bei Bedarf angelegt. Liegt er nicht im `PATH`, fragt `install.sh` im Terminal, ob es den Eintrag in die `~/.bashrc` schreiben soll (mit `--path` ohne Rückfrage; der Eintrag trägt einen Marker (`# bin-path`, derselbe wie bei remote-tools) und kommt nie doppelt). Ohne Terminal und ohne `--path` zeigt es nur die passende Zeile (`~/.profile` nimmt `~/bin` und `~/.local/bin` auf Debian/Ubuntu nur auf, wenn der Ordner beim Login schon existiert). Bindet die Datei, die bash beim Login liest (`~/.bash_profile`, sonst `~/.bash_login`, sonst `~/.profile`), die `~/.bashrc` nicht ein, schlägt `install.sh` (nach Rückfrage, mit `--path` ohne) die Zeile `[ -f ~/.bashrc ] && . ~/.bashrc` dort vor, sonst fehlt der PATH-Eintrag beim SSH-Login (typisch bei einem eigenen `.bash_profile`). Die Hilfsfunktionen dafür stehen in `lib/shell-setup.sh`, laufen ohne `realpath` und ergänzen nur. Ein erneuter Aufruf ist gefahrlos; existiert am Ziel schon etwas anderes (fremde Datei, Symlink woandershin), bricht `install.sh` ab und überschreibt nichts.
@@ -32,6 +31,7 @@ db-init-config live                         # dazu db_live.conf aus der Vorlage,
 
 - `--global` legt die Symlinks (inkl. `db-init-config`) in `/usr/local/bin` an, ein PATH-Eintrag oder eine Änderung an `~/.bashrc` und Login-Dateien ist nicht nötig. Es braucht root (`sudo`, das Skript ruft es nicht selbst auf) und lässt sich nicht mit `--path` oder einem Zielordner kombinieren.
 - Vorher prüft `install.sh`, ob die Installation für andere Accounts erreichbar ist: jeder Ordner auf dem Weg zum Repo hat für "andere" das `x`-Recht, die Skripte sind lesbar und ausführbar, `dbtools-lib.sh`, `dbtools-completion.sh` und die Vorlagen lesbar. Sonst bricht es ab, ohne etwas anzulegen oder Rechte zu ändern, und empfiehlt den Klon nach `/opt/db-tools` (liegt das Repo z. B. in `/home/<user>/`, ist es für die anderen Accounts meist nicht erreichbar). Rechte setzt das Skript nie selbst, es kopiert auch nichts. Die Konfliktprüfung bleibt: eine fremde Datei am Ziel führt zum Abbruch.
+- **`/etc/db-tools/` (Entscheidung):** `--global` legt den Ordner `/etc/db-tools/` an (root, `755`) und kopiert `backup.list.example` und `dbtools.conf.example` als Vorlage hinein (`644`). Bestehende Dateien werden nie überschrieben (Meldung "Schon vorhanden"), und es entsteht nie eine fertige `backup.list`: Die kopiert der Admin selbst (`cp backup.list.example backup.list`) und passt sie an, sie muss root gehören und nur root beschreibbar sein. Grund: Die zentrale Liste und die root-`dbtools.conf` liegen dort, wo `backupAll.sh` als root sie sucht, und die Vorlagen sind gleich zur Hand. Ist `/etc/db-tools` schon etwas anderes als ein Ordner, bricht `install.sh` vor dem Anlegen ab.
 - **Tab-Vervollständigung:** Existiert `/etc/bash_completion.d/` (Paket `bash-completion`), legt `--global` dort den Symlink `db-tools` auf `dbtools-completion.sh` an. Sie gilt für alle Accounts ab der nächsten Shell, und ein `git pull` aktualisiert sie, weil der Symlink auf die Datei im Repo zeigt. Fehlt der Ordner, fragt `install.sh` im Terminal, ob es stattdessen `/etc/profile.d/db-tools.sh` anlegen soll (kleine Datei mit Guard, nur interaktives Bash, `source` auf die Datei im Repo; gilt nur für Login-Shells, also z. B. SSH). Ohne Terminal oder bei "nein" gibt es nur die Zeile für die `~/.bashrc` des jeweiligen Accounts. Eine fremde Datei am Ziel führt wie bei den Befehlen zum Abbruch vor dem Anlegen. Erneut `install.sh --global` brauchen Sie nur bei Änderungen an den Verknüpfungen (z. B. neuer Befehl).
 - **Updates:** `git pull` im Repo-Ordner, als Besitzer des Klons. Die Symlinks zeigen auf die Skripte, ein erneutes `install.sh --global` ist nur bei neuen Befehlen nötig (und gefahrlos). Neue Vorlagen kommen mit `db-init-config --templates` in den User-Ordner.
 - Die Configs der Accounts sind nicht Teil der Installation. `db_*.conf` enthält Passwörter, deshalb warnt jedes Tool beim Laden, wenn Gruppe oder andere ein Recht daran haben (`CHECK_CONF_PERMS`). Bei dieser Warnung: `chmod 600 ~/db-tools-conf/db_*.conf`.
@@ -124,24 +124,78 @@ Der Import erkennt verschlüsselte Dumps an der Endung `.gpg` und fragt das Pass
 
 #### Automatisches Backup (Cron)
 
-`backupAll.sh` sichert Datenbank-Umgebungen nach `BACKUP_DIR` (Standard unverschlüsselt, optional mit GPG, siehe unten) (in der `dbtools.conf`, ohne Angabe: `DUMP_DIR`). Was gesichert wird, steht in einer `backup.list` oder kommt per `--envs`:
+`backupAll.sh` sichert Datenbank-Umgebungen nach `BACKUP_DIR` (`dbtools.conf`, ohne Angabe: `DUMP_DIR`). Standard unverschlüsselt, optional mit GPG (siehe unten).
+
+**Merksatz:** Die Liste (`backup.list`) sagt, **was** gesichert wird, die `dbtools.conf` sagt, **wie** (Zielordner, Housekeeping, Verschlüsselung, Mount, Ping). Steht etwas an beiden Stellen, gewinnt die Liste.
+
+**Zwei Betriebsarten:**
+
+- **Zentral als root** (Server mit mehreren Accounts): eine Liste in `/etc/db-tools/backup.list`, ein Cron-Eintrag in der Crontab von root, mit absolutem Pfad auf das `.sh`:
+  ```
+  MAILTO=admin@example.com
+  30 2 * * * /opt/db-tools/backupAll.sh --list /etc/db-tools/backup.list
+  ```
+  `sudo ./install.sh --global` legt `/etc/db-tools/` samt Vorlagen schon an (siehe "Globale Installation").
+- **Pro Account** (als normaler User, eigene Crontab): die Liste liegt im eigenen Home, z. B. `~/db-tools-conf/backup.list`, `BACKUP_DIR` im eigenen Bereich. Cron-Eintrag mit absolutem Pfad:
+  ```
+  30 2 * * * /home/<user>/scripts/db-tools/backupAll.sh
+  ```
+  (ohne `--list` wird `backup.list` über die Config-Suche gefunden).
+
+**Aufruf:**
+
+- `--list <datei>` oder `--envs a,b` (Namen der `db_<name>.conf`), beides zusammen ist ein Fehler. Ohne beides wird `backup.list` über die Config-Suche gesucht (wie die `db_*.conf`, erste Fundstelle gewinnt; als root zuletzt auch `/etc/db-tools/`, nie für normale User). Findet sich nichts: Fehler "nichts zu sichern". `BACKUP_ENVS` in der `dbtools.conf` gibt es nicht mehr, steht es noch dort, bricht das Skript mit einem Hinweis auf die passende Zeile ab.
+- `--dry-run`: kein Export, nichts wird gelöscht, nur Anzeige des Housekeepings.
+
+**Listenformat** (Vorlage mit Erklärung und allen Schlüsseln: `conf/backup.list.example`, kopieren nach `backup.list`; Namensregel für Vorlagen in `conf/`: `<art>_template.conf` für Muster mit frei wählbarem Namen, `<name>.example` für festnamige Dateien):
+
+- eine Zeile pro Eintrag, Leerzeichen oder Tabs trennen die Felder, `#`-Zeilen und Leerzeilen werden ignoriert: `<config-ordner> <env,env,...> [schlüssel=wert]`. Eine Zeile mit nur einem Feld (`live,dev`) ist eine Umgebungsliste aus der normalen Config-Suche (nur für normale User). `~/` am Pfadanfang gilt nur für normale User, als root nur absolute Pfade. Pfade mit Leerzeichen gehen nicht (Symlink ohne Leerzeichen anlegen). Namen (Umgebung, `subdir`) nur `A-Za-z0-9_-`. Schlüssel: `subdir`, `keep_daily`, `keep_weekly`, `keep_monthly`, `keep_yearly`, `keep_last`, `keep=none`, `gpg`; unbekannte Schlüssel sind ein Fehler. Dieselbe Umgebung zweimal im selben Zielordner ist ein Fehler.
+
+**Ablage und Struktur:**
+
+- Als normaler User flach in `BACKUP_DIR`, mit `subdir=name` in `BACKUP_DIR/<name>/db-dumps/`. Als root immer in `BACKUP_DIR/<subdir>/db-dumps/`, ohne `subdir` ist es der Besitzer der Config.
+- Dateiname: `<Präfix>-JJJJ-MM-TT-HHUhr.sql.gz` (bzw. `.sql.gz.gpg`).
+- **Regeln für späteren Lesezugriff:** Die Struktur `<subdir>/db-dumps/` ist so gewählt, dass ein Account später nur seinen eigenen `db-dumps`-Ordner sieht (siehe "Ausbau"). Dafür gilt: pro Account ein eigenes `subdir`, in `db-dumps/` liegen nur Dumps dieses Accounts (nie Dumps verschiedener Accounts in einem `subdir` mischen), und `.last-success` liegt bewusst eine Ebene höher im Basisordner, nicht im `db-dumps/`.
+
+**Beispiele für `--list` lokal** (eigener Rechner, normaler User):
 
 ```
-0 2 * * * /pfad/zu/db-tools/backupAll.sh --list /pfad/zu/backup.list
-0 2 * * * /pfad/zu/db-tools/backupAll.sh --envs live,dev,kunde2
+# mehrere Config-Ordner in einem Lauf (backup.list)
+~/work/docker/schloss/conf       live,dev     subdir=schloss
+~/work/docker/stbo/conf          live         subdir=stbo keep=none
+
+# zwei Listen, zwei Cron-Zeilen: Live nachts, Dev wöchentlich
+30 2 * * *  /home/ich/scripts/db-tools/backupAll.sh --list ~/db-tools-conf/backup-live.list
+15 3 * * 0  /home/ich/scripts/db-tools/backupAll.sh --list ~/db-tools-conf/backup-dev.list
+
+# die Liste von Hand testen: erst Trockenlauf, dann echter Lauf
+/home/ich/scripts/db-tools/backupAll.sh --list ~/db-tools-conf/backup-live.list --dry-run
+/home/ich/scripts/db-tools/backupAll.sh --list ~/db-tools-conf/backup-live.list; echo "Exit: $?"
 ```
 
-- **Aufruf:** `--list <datei>` oder `--envs a,b` (Namen der `db_<name>.conf`), beides zusammen ist ein Fehler. Ohne beides wird `backup.list` über die Config-Suche gesucht (wie die `db_*.conf`, erste Fundstelle gewinnt; als root zuletzt auch `/etc/db-tools/`, nie für normale User). Findet sich nichts: Fehler "nichts zu sichern". `BACKUP_ENVS` in der `dbtools.conf` gibt es nicht mehr, steht es noch dort, bricht das Skript mit einem Hinweis auf die passende Zeile ab.
-- **Listenformat:** eine Zeile pro Eintrag, Leerzeichen oder Tabs trennen die Felder, `#`-Zeilen und Leerzeilen werden ignoriert: `<config-ordner> <env,env,...> [schlüssel=wert]`. Eine Zeile mit nur einem Feld (`live,dev`) ist eine Umgebungsliste aus der normalen Config-Suche (nur für normale User). `~/` am Pfadanfang gilt nur für normale User, als root nur absolute Pfade. Pfade mit Leerzeichen gehen nicht (Symlink ohne Leerzeichen anlegen). Namen (Umgebung, `subdir`) nur `A-Za-z0-9_-`. Schlüssel: `subdir`, `keep_daily`, `keep_weekly`, `keep_monthly`, `keep_yearly`, `keep_last`, `keep=none`, `gpg`; unbekannte Schlüssel sind ein Fehler. Dieselbe Umgebung zweimal im selben Zielordner ist ein Fehler.
-- **Ablage:** als normaler User flach in `BACKUP_DIR`, mit `subdir=name` in `BACKUP_DIR/<name>/db-dumps/`. Als root immer in `BACKUP_DIR/<subdir>/db-dumps/`, ohne `subdir` ist es der Besitzer der Config.
-- **Zentraler Lauf als root:** Der Export läuft pro Eintrag mit den Rechten des Config-Besitzers (`runuser`), der Dump kommt über die Standardausgabe, root komprimiert und schreibt. root lädt nie eine Datei aus einem Account. Beim Start werden geprüft: Die Liste gehört root und ist für Gruppe/andere nicht schreibbar, die Installation (Ordner, `backupAll.sh`, `exportDB.sh`, `dbtools-lib.sh`) gehört root und ist für Gruppe/andere nicht schreibbar (geprüft, bevor etwas davon geladen wird; Abhilfe: `chown -R root:root <ordner>`, `chmod -R go-w <ordner>`, Updates dann per `sudo`). Sonst Abbruch. Configs im zentralen Lauf dürfen keine Symlinks sein, der `PREFIX` darf nur `A-Za-z0-9._-` enthalten.
-- **Vorlage:** `conf/backup.list.example` (kopieren nach `backup.list`). Namensregel für Vorlagen in `conf/`: `<art>_template.conf` für Muster mit frei wählbarem Namen (`db_template.conf`, `remote_template.conf`, Kopie nach `db_<name>.conf`), `<name>.example` für festnamige Dateien (`dbtools.conf.example`, `backup.list.example`).
+(In einer Crontab wird `~` nicht überall aufgelöst, dort absolute Pfade schreiben.) Welche `dbtools.conf` gilt (Zielordner, Housekeeping, Verschlüsselung), entscheidet, **wer das Skript startet** (Config-Suche des laufenden Users), nicht die `--list`-Datei. Zwei Listen mit unterschiedlichen Einstellungen brauchen also unterschiedliche Aufrufer oder dieselbe `dbtools.conf` plus Schlüssel in der Liste (`keep_*`, `gpg`).
+
+**Sicherheit im zentralen Betrieb (root):**
+
+- **Ablauf:** Der Export läuft pro Eintrag mit den Rechten des Config-Besitzers (`runuser`), der Dump kommt über die Standardausgabe, root komprimiert und schreibt. root lädt nie eine Datei aus einem Account. Beim Start werden geprüft: Die Liste gehört root und ist für Gruppe/andere nicht schreibbar, die Installation (Ordner, `backupAll.sh`, `exportDB.sh`, `dbtools-lib.sh`) gehört root und ist für Gruppe/andere nicht schreibbar (geprüft, bevor etwas davon geladen wird; Abhilfe: `chown -R root:root <ordner>`, `chmod -R go-w <ordner>`, Updates dann per `sudo`). Sonst Abbruch. Configs im zentralen Lauf dürfen keine Symlinks sein, der `PREFIX` darf nur `A-Za-z0-9._-` enthalten.
+- **Root lädt keine Account-Dateien.** Die Config eines Accounts wird nie ausgeführt: der Export läuft mit den Rechten des Besitzers (`runuser`), `PREFIX` wird nur gelesen und geprüft, `KEEP_*`, `BACKUP_GPG_RECIPIENTS`, `BACKUP_MOUNTPOINT` und `BACKUP_PING_URL` kommen nur aus root-eigenen Dateien (`/etc/db-tools/dbtools.conf` usw.).
+- **Liste und Installation gehören nicht dem Account.** Die Liste muss root gehören und darf nur root beschreibbar sein. `/opt/db-tools` darf im zentralen Modus **nicht** einem Account gehören (kein Klon im Home eines Accounts, kein `git pull` als Account), sonst könnte dieser Code als root ausführen lassen. Das Skript prüft das beim Start und bricht sonst ab.
+- **Dump-Inhalt ist fremder Inhalt.** Was in einer Account-Datenbank steht, kann der Account beeinflussen. Der Dump wird nur komprimiert, verschlüsselt und abgelegt, nie ausgeführt oder interpretiert. Beim Einspielen (`db-import`) gilt derselbe Vorbehalt wie bei jedem fremden SQL.
+
+**Betrieb und Überwachung** (alles optional in der `dbtools.conf`, Vorlage mit Erklärung: `conf/dbtools.conf.example`):
+
+- **`BACKUP_MOUNTPOINT`:** Ist es gesetzt (z. B. `/mnt/backup-server`), prüft `backupAll.sh` vor dem Schreiben mit `mountpoint -q`, ob der Pfad ein echter Mountpoint ist, und bricht sonst mit Fehler ab (Cron mailt). Grund: Fehlt der Mount, würde sonst still auf die lokale Platte geschrieben. Nicht gesetzt: keine Prüfung. `BACKUP_DIR` darf ein Unterordner des Mounts sein (z. B. `/mnt/backup-server/<servername>`).
+- **Statusdatei `.last-success`:** Jeder vollständig erfolgreiche Lauf (kein fehlgeschlagener Eintrag, kein `--dry-run`) schreibt den Zeitstempel (`JJJJ-MM-TT HH:MM:SS`) nach `BACKUP_DIR/.last-success`, immer, ohne Einstellung. Daran lässt sich von außen prüfen, wann zuletzt alles geklappt hat.
+- **`BACKUP_PING_URL`:** Nach einem vollständig erfolgreichen Lauf ruft das Skript die URL per `curl` auf (Timeout 10 s, nur `http://` oder `https://`). Schlägt der Ping fehl, bleibt der Backup-Lauf erfolgreich, es gibt aber eine Meldung auf stderr. Nicht gesetzt: nichts passiert. Sinn: Läuft Cron selbst nicht mehr, kommt sonst keine Fehlermail, ein Dienst, der auf den regelmäßigen Ping wartet, schlägt dann Alarm. Dieser Dienst ist nicht Teil von db-tools. Die URL enthält oft ein Geheimnis, die `dbtools.conf` entsprechend schützen.
 - **Housekeeping (alte Dumps löschen):** Standardmäßig **aus**. Aktiv wird es nur, wenn in der `dbtools.conf` mindestens eines von `KEEP_DAILY`, `KEEP_WEEKLY`, `KEEP_MONTHLY`, `KEEP_YEARLY`, `KEEP_LAST` größer als 0 ist (leer, nicht gesetzt oder `0`: Regel aus; ohne aktive Regel wird nie etwas gelöscht). Die Semantik folgt `restic forget --keep-*`: Für jede Zeitspanne (Tag, ISO-Woche, Monat, Jahr) bleibt der neueste Dump, für die N jüngsten Spannen, in denen es überhaupt einen Dump gibt; `KEEP_LAST=n` behält zusätzlich die n neuesten. Ein Dump bleibt, wenn mindestens eine Regel ihn auswählt. Das Datum kommt aus dem Dateinamen. Empfehlung: `KEEP_DAILY=14`, `KEEP_WEEKLY=4`, `KEEP_MONTHLY=6` (Vorlage in `conf/dbtools.conf.example`). **Fallstrick:** Wer nur `KEEP_DAILY=14` setzt, löscht alles, was älter als 14 Tage ist, es bleiben keine wöchentlichen oder monatlichen Stände. In der Liste überschreiben `keep_daily=`, `keep_weekly=`, `keep_monthly=`, `keep_yearly=`, `keep_last=` nur den einzelnen Wert, `keep=none` schaltet das Housekeeping für den Eintrag ab. Vier Absicherungen: Der neueste Dump jeder Umgebung wird nie gelöscht, nach einem fehlgeschlagenen Dump wird für die Umgebung nichts gelöscht, es zählen Zeiträume mit Backups (ein Ausfall frisst keine alten Stände), und gelöscht werden nur Dateien, die dem Namensmuster der eigenen Dumps der Umgebung im selben Zielordner entsprechen. Gerechnet wird pro Umgebung (`live` und `dev` zählen nicht zusammen) und pro Zielordner. Es gibt kein Löschprotokoll. **Beim ersten Einschalten zuerst `backupAll.sh --dry-run` laufen lassen:** kein Export, nichts wird gelöscht, die Ausgabe nennt die Dateien, die das Housekeeping anhand der vorhandenen Dumps löschen würde. Im zentralen Lauf (root) kommen die `KEEP_*` nur aus root-eigenen Dateien, nie aus Account-Configs.
 - **Verschlüsselung:** siehe Abschnitt "Backups verschlüsseln (GPG)" unten.
 - **Rechte:** `umask 077` in allen Modi, das Skript ruft kein `chown`/`chmod` auf.
-- **Still bei Erfolg:** Das Skript gibt nichts aus, es gibt kein Log. Ob gesichert wurde, zeigt der Backup-Ordner.
+- **Hinweis zum Mount:** Auf einem CIFS-Mount mit `nounix` werden `chown` und `chmod` ignoriert, Rechte pro Account sind dort nicht möglich, jeder, der den Mount lesen darf, sieht alles. Den Mount deshalb auf root-only stellen (fstab: `uid=0,gid=0,file_mode=0600,dir_mode=0700`, neu einhängen) und vorher prüfen, ob außer root jemand den Mount nutzt.
+- **Still bei Erfolg:** Das Skript gibt nichts aus, es gibt kein Log. Ob gesichert wurde, zeigt der Backup-Ordner (oder `.last-success`).
 - **Bei Fehlern:** Meldung auf stderr ("2 von 5 fehlgeschlagen: live, kunde2" plus die Ausgabe der betroffenen Exporte) und Exit 1. Ein fehlgeschlagener Export stoppt die übrigen nicht, unvollständige Dateien werden gelöscht.
 - **Benachrichtigung:** Cron wertet den Exit-Code nicht aus, sondern schickt jede Ausgabe per Mail an `MAILTO` (in der Crontab setzen, der Server braucht dafür einen funktionierenden Mailversand). Weil das Skript nur bei Fehlern etwas ausgibt, kommt auch nur dann eine Mail.
+
+**Ausbau: Lesezugriff pro Account** (nur Idee, noch **nicht getestet**, vor dem Einsatz einmal ausprobieren): Pro Account ein eigener CIFS-Mount auf `<subdir>/db-dumps` mit `uid=<account>,file_mode=0440,dir_mode=0550`, sodass der Account nur seine eigenen Dumps lesen, aber nicht ändern oder löschen kann. Geschrieben wird weiter über den root-Mount. Bei Verschlüsselung brauchen die Accounts dafür eigene Schlüssel und es braucht Empfänger pro Account (`gpg=` in der Liste), sonst kann ein Account seine Dumps zwar sehen, aber nicht öffnen.
 
 #### Backups verschlüsseln (GPG)
 
@@ -385,9 +439,9 @@ Mit einem Key mit Passphrase und `ssh-agent` wird die Passphrase einmal pro Sitz
 tests/run.sh
 ```
 
-Startet alle Tests in `tests/`. Sie brauchen keine echte Datenbank: `mysql`, `mysqldump`, `ddev`, `ssh`, `scp` und für die Root-Prüfung von `install.sh --global` `id` werden durch Stubs in `tests/stubs` ersetzt, gearbeitet wird in einem temporären Ordner. Benötigt werden `gpg`, `gzip`, `setsid` und `pgrep`. Ein Test schickt Signale an eine Prozessgruppe, deshalb nicht in einer Umgebung ohne Prozesssteuerung ausführen.
+Startet alle Tests in `tests/`. Sie brauchen keine echte Datenbank: `mysql`, `mysqldump`, `ddev`, `ssh`, `scp`, `mountpoint`, `curl` und für die Root-Prüfung von `install.sh --global` `id` werden durch Stubs in `tests/stubs` ersetzt, gearbeitet wird in einem temporären Ordner. Benötigt werden `gpg`, `gzip`, `setsid` und `pgrep`. Ein Test schickt Signale an eine Prozessgruppe, deshalb nicht in einer Umgebung ohne Prozesssteuerung ausführen.
 
 ## Offene Punkte
 
-- **Verschlüsselter Export nur interaktiv:** Die Rückfrage "Dump verschlüsseln?" und die Passwortabfrage brauchen ein Terminal, ein Einsatz per Cron ist derzeit nicht möglich. Vorschlag für die Automatisierung: ein Schlüsselwort `encrypt`, das die y/N-Rückfrage überspringt, plus eine Passwortquelle ohne Tastatur, z. B. `DB_DUMP_PASSFILE` in `dbtools.conf` (Datei mit Rechten 600), deren Inhalt per `--passphrase-file` an gpg übergeben wird.
+- **Verschlüsselter Export nur interaktiv:** Gilt nur noch für `exportDB.sh` selbst (Rückfrage "Dump verschlüsseln?" und Passwort brauchen ein Terminal). Für Backups ist es gelöst: `backupAll.sh` verschlüsselt asymmetrisch mit GPG ohne Tastatur (siehe "Backups verschlüsseln (GPG)"). Ein Cron-Einsatz von `exportDB.sh` allein mit Passwort bleibt offen (Vorschlag: `DB_DUMP_PASSFILE` in `dbtools.conf`, Datei mit Rechten 600, per `--passphrase-file` an gpg).
 - **Abbruch des Exports:** Der Aufräum-Trap im Export greift sofort bei Ctrl+C. Ein gezieltes `kill <pid>` nur auf das Skript (ohne Prozessgruppe) wirkt erst nach dem Ende des Dumps. Ein geschlossenes Terminal (SIGHUP) wird nicht behandelt.

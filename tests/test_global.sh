@@ -7,6 +7,7 @@ cp "$REPO"/*.sh "$INST/"; cp "$REPO"/lib/shell-setup.sh "$INST/lib/"; cp "$REPO"
 chmod -R u=rwX,go=rX "$INST"; chmod 755 "$T/opt"
 G="$T/usr-local-bin"; mkdir -p "$G"
 export DBTOOLS_GLOBAL_BIN="$G"
+ETC="$T/etc/db-tools"; export DBTOOLS_GLOBAL_ETC_DIR="$ETC"
 # Nie das echte /etc anfassen: Completion- und profile.d-Ordner im Wegwerf-Ordner
 BC="$T/etc/bash_completion.d"; PD="$T/etc/profile.d"; mkdir -p "$BC" "$PD"
 export DBTOOLS_GLOBAL_COMPLETION_DIR="$BC" DBTOOLS_GLOBAL_PROFILE_DIR="$PD"
@@ -27,7 +28,16 @@ ok "global: Completion als Symlink in bash_completion.d, Hinweis auf db-init-con
 
 # --- zweiter Lauf, Konflikt ---
 STUB_ID_U=0 "$INST/install.sh" --global >$T/out 2>&1; rc=$?
-ok "global: zweiter Lauf ok, nichts zu tun" "[ $rc -eq 0 ] && [ \"\$(grep -c 'Schon vorhanden' $T/out)\" -eq 8 ]"
+ok "global: zweiter Lauf ok, nichts zu tun" "[ $rc -eq 0 ] && [ \"\$(grep -c 'Schon vorhanden' $T/out)\" -eq 11 ]"
+
+# --- /etc/db-tools/: Ordner und Vorlagen, nie überschreiben ---
+ok "global: /etc/db-tools angelegt (755), Vorlagen 644 und identisch, keine fertige backup.list" "[ \"\$(stat -c %a $ETC)\" = 755 ] && cmp -s $ETC/backup.list.example $REPO/conf/backup.list.example && cmp -s $ETC/dbtools.conf.example $REPO/conf/dbtools.conf.example && [ \"\$(stat -c %a $ETC/backup.list.example)\" = 644 ] && [ ! -e $ETC/backup.list ] && [ ! -e $ETC/dbtools.conf ]"
+echo eigene > "$ETC/backup.list.example"; echo liste > "$ETC/backup.list"
+STUB_ID_U=0 "$INST/install.sh" --global >$T/out 2>&1; rc=$?
+ok "global: vorhandene Vorlage und backup.list werden nie überschrieben" "[ $rc -eq 0 ] && [ \"\$(cat $ETC/backup.list.example)\" = eigene ] && [ \"\$(cat $ETC/backup.list)\" = liste ] && grep -q 'nicht überschrieben' $T/out"
+E2="$T/etc2"; : > "$E2"
+DBTOOLS_GLOBAL_ETC_DIR="$E2" DBTOOLS_GLOBAL_BIN="$T/g8" STUB_ID_U=0 "$INST/install.sh" --global >$T/out 2>&1; rc=$?
+ok "global: /etc/db-tools ist eine Datei -> Abbruch, nichts angelegt" "[ $rc -ne 0 ] && [ ! -e $T/g8 ] && [ ! -s $E2 ]"
 G2="$T/g2"; mkdir -p "$G2"; echo fremd > "$G2/db-fetch"
 DBTOOLS_GLOBAL_BIN="$G2" STUB_ID_U=0 "$INST/install.sh" --global >$T/out 2>&1; rc=$?
 ok "global: fremde Datei am Ziel -> Abbruch, unverändert, nichts angelegt" "[ $rc -ne 0 ] && [ \"\$(cat $G2/db-fetch)\" = fremd ] && [ ! -e $G2/db-export ]"

@@ -1,0 +1,7 @@
+#!/bin/bash
+# Stub für mountpoint -q: Exit 0 nur, wenn der Pfad (letztes Argument) in STUB_MOUNTPOINTS (Leerzeichen-Liste) steht.
+# Aufrufe werden in STUB_MOUNTPOINT_LOG protokolliert.
+path="${@: -1}"
+[ -n "$STUB_MOUNTPOINT_LOG" ] && echo "$path" >> "$STUB_MOUNTPOINT_LOG"
+for m in $STUB_MOUNTPOINTS; do [ "$m" = "$path" ] && exit 0; done
+exit 1

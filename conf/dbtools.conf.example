@@ -27,6 +27,21 @@ DDEV_DUMP_DIR=""
 #   BACKUP_DIR="$HOME/backups"
 BACKUP_DIR=""
 
+# Betrieb von backupAll.sh (beides optional, leer = aus):
+# BACKUP_MOUNTPOINT: Pfad eines Mounts (z. B. /mnt/backup-server). Ist er gesetzt, prüft backupAll.sh vor dem
+# Schreiben mit "mountpoint -q", ob er ein echter Mountpoint ist, und bricht sonst mit Fehler ab (Cron mailt).
+# Sonst würde bei fehlendem Mount still auf die lokale Platte geschrieben. BACKUP_DIR darf ein Unterordner des
+# Mounts sein (z. B. /mnt/backup-server/<servername>).
+#   BACKUP_MOUNTPOINT="/mnt/backup-server"
+BACKUP_MOUNTPOINT=""
+# BACKUP_PING_URL: Wird nach einem vollständig erfolgreichen Lauf per curl aufgerufen (Timeout 10 s), z. B. für
+# einen Dienst, der Alarm schlägt, wenn der Ping ausbleibt (dann läuft Cron selbst nicht mehr). Ein fehlgeschlagener
+# Ping macht den Lauf nicht rot, es gibt nur eine Meldung auf stderr. Die URL enthält oft ein Geheimnis: Datei schützen.
+#   BACKUP_PING_URL="https://ping.example.com/abc123"
+BACKUP_PING_URL=""
+# Unabhängig davon schreibt jeder vollständig erfolgreiche Lauf den Zeitstempel in BACKUP_DIR/.last-success
+# (immer, ohne Einstellung).
+
 # Housekeeping von backupAll.sh: alte Dumps nach einer Staffelung löschen (Vorbild: restic forget
 # --keep-*). STANDARDMÄSSIG AUS: Leer, nicht gesetzt oder 0 heißt, die Regel ist aus. Ist keine Regel
 # aktiv, wird nie etwas gelöscht (es gibt keinen Programmstandard, die Werte unten sind nur ein Vorschlag).

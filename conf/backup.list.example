@@ -1,21 +1,37 @@
 # Vorlage für die Backup-Liste von backupAll.sh. Kopieren nach backup.list (festnamige Datei) in
-# ~/db-tools-conf/, conf/ oder (nur für root, zentraler Lauf) /etc/db-tools/ und anpassen.
+# ~/db-tools-conf/, conf/ oder (nur für root, zentraler Lauf) /etc/db-tools/ und anpassen. Alternativ
+# per Aufruf: backupAll.sh --list <datei>.
 # Die Liste sagt, was gesichert wird, die dbtools.conf sagt, wie. Steht etwas an beiden Stellen,
 # gewinnt die Liste.
 #
-# Eine Zeile pro Eintrag, Leerzeichen oder Tabs trennen die Felder, # und Leerzeilen werden ignoriert:
+# FORMAT
+# Eine Zeile pro Eintrag, # und Leerzeilen werden ignoriert:
 #   <config-ordner>   <env,env,...>   [schlüssel=wert ...]
-# Namen (Umgebung, subdir) nur A-Za-z0-9_-. Pfade ohne Leerzeichen (sonst einen Symlink anlegen).
-# Schlüssel: subdir (Ordnername unter BACKUP_DIR; als root ohne Angabe der Besitzer der Config,
-# als User ohne Angabe flach in BACKUP_DIR), keep_daily, keep_weekly, keep_monthly, keep_yearly, keep_last
-# (ganze Zahl, überschreibt nur diesen KEEP_*-Wert der dbtools.conf, 0 schaltet die Regel ab) und
-# keep=none (kein Housekeeping für diesen Eintrag), gpg=<empfänger,...> (Verschlüsselungsempfänger für
-# diesen Eintrag statt BACKUP_GPG_RECIPIENTS, nur zentral als root) und gpg=none (nicht verschlüsseln).
+# - Leerraum (Leerzeichen oder Tabs) trennt die Felder. Zum Ausrichten Leerzeichen verwenden, keine Tabs.
+# - Mehrere Umgebungen in einem Eintrag mit Komma, ohne Leerzeichen: live,dev,rundgang
+# - Optionale Angaben als schlüssel=wert, ohne Leerzeichen um das =.
+# - Der Config-Ordner enthält die db_<env>.conf. Absoluter Pfad, ~/ nur in Listen für normale User.
+# - Eine Zeile mit nur einem Feld (nur Umgebungen) nutzt die normale Config-Suche, nur als normaler User.
+# - Namen (Umgebung, subdir) nur A-Za-z0-9_-. Pfade mit Leerzeichen gehen nicht: einen Symlink ohne
+#   Leerzeichen anlegen und den eintragen.
+# - Dieselbe Umgebung zweimal im selben Zielordner ist ein Fehler.
+#
+# ERLAUBTE SCHLÜSSEL
+#   subdir=<name>         Ordnername unter BACKUP_DIR (Ablage BACKUP_DIR/<name>/db-dumps/). Als root ohne
+#                         Angabe der Besitzer der Config, als User ohne Angabe flach in BACKUP_DIR.
+#   keep_daily=<n>        Housekeeping: überschreibt nur diesen KEEP_*-Wert der dbtools.conf
+#   keep_weekly=<n>       (ganze Zahl, 0 schaltet die Regel ab)
+#   keep_monthly=<n>
+#   keep_yearly=<n>
+#   keep_last=<n>
+#   keep=none             kein Housekeeping für diesen Eintrag
+#   gpg=<empfänger,...>   Verschlüsselungsempfänger für diesen Eintrag statt BACKUP_GPG_RECIPIENTS
+#   gpg=none              diesen Eintrag nicht verschlüsseln
 #
 # Zentral als root (nur absolute Pfade, die Liste muss root gehören und darf nur root beschreibbar sein):
 #   /home/www-schlossnutzer/db-tools-conf   live,dev,rundgang   subdir=schloss
 #   /home/www-kunde2/db-tools-conf          live                keep=none gpg=none
-#   /home/www-kunde3/db-tools-conf          live                gpg=admin@example.com,partner@example.com
+#   /home/www-kunde3/db-tools-conf          live                gpg=admin@example.com,partner@example.com keep_daily=7
 #
 # Als normaler User (~/ ist erlaubt, eine Zeile mit nur Umgebungen nutzt die normale Config-Suche):
 #   ~/db-tools-conf   live,dev

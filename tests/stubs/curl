@@ -1,0 +1,5 @@
+#!/bin/bash
+# Stub für curl: Aufruf in STUB_CURL_LOG protokollieren, mit STUB_CURL_FAIL=1 schlägt er fehl (Exit 22, Meldung auf stderr).
+[ -n "$STUB_CURL_LOG" ] && echo "$*" >> "$STUB_CURL_LOG"
+if [ -n "$STUB_CURL_FAIL" ]; then echo "curl: (22) The requested URL returned error: 500" >&2; exit 22; fi
+exit 0

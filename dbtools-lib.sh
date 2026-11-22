@@ -113,6 +113,7 @@ resolve_dirs() {
     DDEV_DUMP_DIR=""
     BACKUP_DIR=""
     BACKUP_ENVS=""
+    BACKUP_MOUNTPOINT=""; BACKUP_PING_URL=""
     KEEP_DAILY=""; KEEP_WEEKLY=""; KEEP_MONTHLY=""; KEEP_YEARLY=""; KEEP_LAST=""
     load_dbtools_conf
     [ -z "$DDEV_DUMP_DIR" ] && DDEV_DUMP_DIR="$DUMP_DIR"

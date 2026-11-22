@@ -2,6 +2,8 @@
 # Sichert Datenbank-Umgebungen nach BACKUP_DIR, gedacht für Cron. Bei Erfolg komplett still, bei
 # Fehlern Meldung auf stderr und Exit 1 (Cron schickt dann eine Mail an MAILTO). Ein fehlgeschlagener
 # Eintrag stoppt die anderen nicht.
+# Optional: BACKUP_MOUNTPOINT (Abbruch, wenn der Pfad kein Mountpoint ist), Statusdatei BACKUP_DIR/.last-success
+# und BACKUP_PING_URL (Ping nach einem vollständig erfolgreichen Lauf).
 # Räumt nach einem erfolgreichen Dump alte Dumps der Umgebung auf (Housekeeping, nur wenn ein KEEP_*
 # gesetzt ist, sonst wird nie etwas gelöscht).
 # Nutzung: backupAll.sh [--list datei | --envs a,b] [--dry-run]   (Hilfe: --help)
@@ -39,6 +41,15 @@ Verschlüsselung (optional, asymmetrisch mit GPG, Schlüsselbund des laufenden U
 in der dbtools.conf (Empfänger mit Komma, ohne Leerzeichen, Verweise auf Schlüssel im GPG-Schlüsselbund
 von root). In der Liste überschreibt gpg=<empfänger,...> den Standard, gpg=none schaltet sie für den
 Eintrag ab. Vor dem ersten Dump wird geprüft, ob alle Schlüssel nutzbar sind, sonst Abbruch ohne Dump.
+
+Betrieb (alles in der dbtools.conf, optional):
+  BACKUP_MOUNTPOINT  Ist es gesetzt, bricht das Skript ab, wenn der Pfad kein Mountpoint ist (mountpoint -q),
+                     damit bei fehlendem Mount nicht still auf die lokale Platte geschrieben wird.
+                     BACKUP_DIR darf ein Unterordner des Mounts sein. Nicht gesetzt: keine Prüfung.
+  BACKUP_PING_URL    Nach einem vollständig erfolgreichen Lauf per curl aufrufen (Timeout 10 s). Ein
+                     fehlgeschlagener Ping macht den Lauf nicht rot, nur eine Meldung auf stderr.
+Nach jedem vollständig erfolgreichen Lauf (kein fehlgeschlagener Eintrag, kein --dry-run) wird der
+Zeitstempel in BACKUP_DIR/.last-success geschrieben (immer, ohne Einstellung).
 
 Format der Liste: eine Zeile pro Eintrag, Leerzeichen/Tabs trennen die Felder, # und Leerzeilen
 werden ignoriert.
@@ -195,6 +206,23 @@ check_recipients() {
 
 if [ -n "$BACKUP_GPG_RECIPIENTS" ] && ! err=$(check_recipients "$BACKUP_GPG_RECIPIENTS"); then
     echo "Fehler in der dbtools.conf: BACKUP_GPG_RECIPIENTS: ${err}" >&2
+    exit 1
+fi
+
+# BACKUP_MOUNTPOINT und BACKUP_PING_URL prüfen (leer = Funktion aus)
+OPS_ERRORS=()
+if [ -n "$BACKUP_MOUNTPOINT" ]; then
+    case "$BACKUP_MOUNTPOINT" in
+        /*) ;;
+        *) OPS_ERRORS+=("BACKUP_MOUNTPOINT='${BACKUP_MOUNTPOINT}' muss ein absoluter Pfad sein") ;;
+    esac
+fi
+if [ -n "$BACKUP_PING_URL" ] && ! [[ "$BACKUP_PING_URL" =~ ^https?://[^[:space:]]+$ ]]; then
+    OPS_ERRORS+=("BACKUP_PING_URL muss mit http:// oder https:// beginnen und darf keine Leerzeichen enthalten")
+fi
+if [ "${#OPS_ERRORS[@]}" -gt 0 ]; then
+    echo "Fehler in der dbtools.conf:" >&2
+    printf '  %s\n' "${OPS_ERRORS[@]}" >&2
     exit 1
 fi
 
@@ -419,6 +447,13 @@ done
 if [ "${#ERRORS[@]}" -gt 0 ]; then
     echo "Fehler in ${LIST_SRC}:" >&2
     printf '  %s\n' "${ERRORS[@]}" >&2
+    exit 1
+fi
+
+# --- Mountpoint prüfen, bevor irgendetwas geschrieben wird ---
+
+if [ -n "$BACKUP_MOUNTPOINT" ] && ! mountpoint -q -- "$BACKUP_MOUNTPOINT"; then
+    echo "Fehler: BACKUP_MOUNTPOINT '${BACKUP_MOUNTPOINT}' ist kein Mountpoint (Mount fehlt?). Es wurde nichts gesichert, damit nicht auf die lokale Platte geschrieben wird." >&2
     exit 1
 fi
 
@@ -718,4 +753,20 @@ if [ "${#FAILED[@]}" -gt 0 ]; then
     echo "$([ "$DRY_RUN" -eq 1 ] && echo Trockenlauf || echo Backup): ${#FAILED[@]} von ${TOTAL} fehlgeschlagen: ${FAILED[*]}" >&2
     printf '%s' "$DETAILS" >&2
     exit 1
+fi
+
+# Ab hier: vollständig erfolgreich. Trockenlauf schreibt und pingt nichts.
+[ "$DRY_RUN" -eq 1 ] && exit 0
+
+# Statusdatei: Zeitstempel des letzten vollständig erfolgreichen Laufs
+if ! { mkdir -p "$BACKUP_DIR" && date '+%Y-%m-%d %H:%M:%S' > "${BACKUP_DIR}/.last-success"; } 2>/dev/null; then
+    echo "Fehler: Statusdatei '${BACKUP_DIR}/.last-success' konnte nicht geschrieben werden (die Backups selbst sind fertig)." >&2
+    exit 1
+fi
+
+# Ping: Fehler hier lassen den Lauf erfolgreich, es gibt nur eine Meldung
+if [ -n "$BACKUP_PING_URL" ]; then
+    if ! ping_err=$(curl -fsS -m 10 -o /dev/null -- "$BACKUP_PING_URL" 2>&1); then
+        echo "Warnung: Ping an BACKUP_PING_URL fehlgeschlagen (das Backup selbst war erfolgreich): ${ping_err}" >&2
+    fi
 fi
