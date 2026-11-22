@@ -27,6 +27,32 @@ DDEV_DUMP_DIR=""
 #   BACKUP_DIR="$HOME/backups"
 BACKUP_DIR=""
 
+# Housekeeping von backupAll.sh: alte Dumps nach einer Staffelung löschen (Vorbild: restic forget
+# --keep-*). STANDARDMÄSSIG AUS: Leer, nicht gesetzt oder 0 heißt, die Regel ist aus. Ist keine Regel
+# aktiv, wird nie etwas gelöscht (es gibt keinen Programmstandard, die Werte unten sind nur ein Vorschlag).
+# Für jede Zeitspanne (Tag, ISO-Woche, Monat, Jahr) bleibt der neueste Dump dieser Spanne, für die N
+# jüngsten Spannen, in denen es überhaupt einen Dump gibt (ein Ausfall frisst keine alten Stände).
+# KEEP_LAST behält zusätzlich die N neuesten Dumps, egal wann. Ein Dump bleibt, wenn mindestens eine
+# Regel ihn auswählt. Gerechnet wird pro Umgebung und Zielordner, das Datum steht im Dateinamen.
+# Der neueste Dump jeder Umgebung wird nie gelöscht, und nach einem fehlgeschlagenen Dump wird für diese
+# Umgebung nichts gelöscht. Gelöscht werden nur Dateien nach dem Namensmuster der eigenen Dumps.
+# ACHTUNG: Wer nur KEEP_DAILY=14 setzt, löscht alles, was älter als 14 Tage ist. Es bleiben dann keine
+# wöchentlichen oder monatlichen Stände. Deshalb die Regeln kombinieren.
+# Beim ersten Einschalten erst "backupAll.sh --dry-run" laufen lassen: es zeigt, was gelöscht würde,
+# und löscht nichts. In der backup.list ändern keep_daily=, keep_weekly=, keep_monthly=, keep_yearly=,
+# keep_last= einzelne Werte, keep=none schaltet das Housekeeping für einen Eintrag ab.
+# Empfehlung (14 täglich, 4 wöchentlich, 6 monatlich, Jahresstände aus):
+#   KEEP_DAILY=14
+#   KEEP_WEEKLY=4
+#   KEEP_MONTHLY=6
+#   KEEP_YEARLY=0
+#   KEEP_LAST=0
+KEEP_DAILY=""
+KEEP_WEEKLY=""
+KEEP_MONTHLY=""
+KEEP_YEARLY=""
+KEEP_LAST=""
+
 # Rechte-Warnung: haben Gruppe oder andere irgendein Recht an einer db_<name>.conf (alles außer
 # 600/400), meldet jedes Tool beim Laden eine Warnung auf stderr (Lauf geht weiter). 0 schaltet ab.
 CHECK_CONF_PERMS=1

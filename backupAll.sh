@@ -2,7 +2,9 @@
 # Sichert Datenbank-Umgebungen nach BACKUP_DIR, gedacht für Cron. Bei Erfolg komplett still, bei
 # Fehlern Meldung auf stderr und Exit 1 (Cron schickt dann eine Mail an MAILTO). Ein fehlgeschlagener
 # Eintrag stoppt die anderen nicht.
-# Nutzung: backupAll.sh [--list datei | --envs a,b]   (Hilfe: --help)
+# Räumt nach einem erfolgreichen Dump alte Dumps der Umgebung auf (Housekeeping, nur wenn ein KEEP_*
+# gesetzt ist, sonst wird nie etwas gelöscht).
+# Nutzung: backupAll.sh [--list datei | --envs a,b] [--dry-run]   (Hilfe: --help)
 
 # Dumps und Ordner nur für den Besitzer, in allen Modi. Kein chown/chmod im Skript.
 umask 077
@@ -11,7 +13,7 @@ SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 
 usage() {
     cat <<EOF
-Nutzung: $0 [--list datei | --envs a,b] [--help]
+Nutzung: $0 [--list datei | --envs a,b] [--dry-run] [--help]
 
   --list datei   Backup-Liste verwenden (statt backup.list aus der Config-Suche)
   --envs a,b     Umgebungen direkt angeben (Namen der db_<name>.conf), ohne Liste.
@@ -19,7 +21,19 @@ Nutzung: $0 [--list datei | --envs a,b] [--help]
   (ohne beides)  backup.list über die Config-Suche (~/db-tools-conf/, conf/, Installations-
                  ordner, als root zuletzt /etc/db-tools/). Findet sich keine: Fehler.
 
+  --dry-run      Kein Export, es wird nichts gelöscht. Zeigt, welche der vorhandenen Dumps das
+                 Housekeeping löschen würde. Empfohlen beim ersten Einschalten von KEEP_*.
+
 --list und --envs zusammen ist ein Fehler.
+
+Housekeeping (alte Dumps löschen): nur aktiv, wenn in der dbtools.conf mindestens eines von
+KEEP_DAILY, KEEP_WEEKLY, KEEP_MONTHLY, KEEP_YEARLY, KEEP_LAST größer 0 ist (leer oder 0: Regel aus).
+Pro Umgebung und Zielordner bleibt von den N jüngsten Tagen/ISO-Wochen/Monaten/Jahren mit Backup je
+das neueste, dazu bei KEEP_LAST die N neuesten. Ein Dump bleibt, wenn eine Regel ihn auswählt. Der
+neueste Dump bleibt immer, und nach einem fehlgeschlagenen Dump wird für die Umgebung nichts gelöscht.
+Achtung: Wer nur KEEP_DAILY=14 setzt, löscht alles, was älter als 14 Tage ist. In der Liste ändern
+keep_daily=, keep_weekly=, keep_monthly=, keep_yearly=, keep_last= einzelne Werte, keep=none schaltet
+das Housekeeping für den Eintrag ab.
 
 Format der Liste: eine Zeile pro Eintrag, Leerzeichen/Tabs trennen die Felder, # und Leerzeilen
 werden ignoriert.
@@ -35,13 +49,20 @@ Als normaler User landen die Dumps flach in BACKUP_DIR, mit subdir in BACKUP_DIR
 Beispiele:
   $0 --list /etc/db-tools/backup.list
   $0 --envs live,dev
+  $0 --list /etc/db-tools/backup.list --dry-run
 EOF
 }
 
 # Erlaubte Schlüssel der backup.list mit Prüfart. Jeder Teil trägt hier seine Schlüssel ein
-# (Teil 2: keep*, Teil 3: gpg). Prüfarten: name (A-Za-z0-9_-), siehe list_key_check.
+# (Teil 2: keep*, Teil 3: gpg). Prüfarten: name (A-Za-z0-9_-), none (nur der Wert "none"), uint (ganze Zahl ab 0), siehe list_key_check.
 declare -A LIST_KEYS=(
     [subdir]=name
+    [keep]=none
+    [keep_daily]=uint
+    [keep_weekly]=uint
+    [keep_monthly]=uint
+    [keep_yearly]=uint
+    [keep_last]=uint
 )
 
 # --- Optionen ---
@@ -49,6 +70,7 @@ LIST_FILE=""
 ENVS_ARG=""
 HAVE_LIST=0
 HAVE_ENVS=0
+DRY_RUN=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --list)
@@ -64,6 +86,9 @@ while [ $# -gt 0 ]; do
             ;;
         --envs=*)
             HAVE_ENVS=1; ENVS_ARG="${1#--envs=}"
+            ;;
+        --dry-run)
+            DRY_RUN=1
             ;;
         -h|--help)
             usage
@@ -130,6 +155,20 @@ if [ -n "$BACKUP_ENVS" ]; then
     exit 1
 fi
 
+# KEEP_* der dbtools.conf prüfen: leer oder ganze Zahl, alles andere ist ein Fehler (sonst würde
+# eine Tippfehler-Regel still ignoriert und mehr gelöscht als gedacht)
+KEEP_ERRORS=()
+for v in KEEP_DAILY KEEP_WEEKLY KEEP_MONTHLY KEEP_YEARLY KEEP_LAST; do
+    if [ -n "${!v}" ] && ! [[ "${!v}" =~ ^[0-9]+$ ]]; then
+        KEEP_ERRORS+=("${v}='${!v}' ist ungültig (erlaubt: leer oder eine ganze Zahl, 0 schaltet die Regel ab)")
+    fi
+done
+if [ "${#KEEP_ERRORS[@]}" -gt 0 ]; then
+    echo "Fehler in der dbtools.conf:" >&2
+    printf '  %s\n' "${KEEP_ERRORS[@]}" >&2
+    exit 1
+fi
+
 # --- Listenparser ---
 
 ERRORS=()
@@ -142,6 +181,18 @@ list_key_check() {
         name)
             if ! valid_name "$2"; then
                 echo "Wert '${2}' für '${1}' ist ungültig (erlaubt: A-Z a-z 0-9 _ -, nicht mit - am Anfang)"
+                return 1
+            fi
+            ;;
+        none)
+            if [ "$2" != "none" ]; then
+                echo "Wert '${2}' für '${1}' ist ungültig (erlaubt: nur none)"
+                return 1
+            fi
+            ;;
+        uint)
+            if ! [[ "$2" =~ ^[0-9]+$ ]]; then
+                echo "Wert '${2}' für '${1}' ist ungültig (erlaubt: eine ganze Zahl, 0 schaltet die Regel ab)"
                 return 1
             fi
             ;;
@@ -376,6 +427,137 @@ backup_entry_user() {
     OUTPUT=$("${SCRIPT_DIR}/exportDB.sh" "${args[@]}" </dev/null 2>&1)
 }
 
+
+# --- Housekeeping ---
+
+# Endungen der eigenen Dumps (eine Stelle, Teil 3 ergänzt ".sql.gz.gpg")
+DUMP_EXTS=(".sql.gz")
+
+# Wert der Regel $2 (daily, weekly, monthly, yearly, last) beim Eintrag $1: Liste vor dbtools.conf,
+# keep=none schaltet alles ab. Gibt eine ganze Zahl aus, 0 heißt aus.
+hk_value() {
+    local i="$1" rule="$2" v var
+    if [ "$(entry_opt "$i" keep)" = "none" ]; then echo 0; return; fi
+    v=$(entry_opt "$i" "keep_${rule}")
+    if [ -z "$v" ]; then
+        var="KEEP_${rule^^}"
+        v="${!var}"
+    fi
+    echo $((10#${v:-0}))
+}
+
+# Zeitstempel JJJJMMTTHH (Sortierschlüssel) des Dateinamens $1, wenn er zu einem eigenen Dump mit
+# dem Präfix $2 gehört. Datum und Stunde müssen echt sein. Nichts ausgeben heißt: fremde Datei.
+hk_stamp() {
+    local name="$1" prefix="$2" rest ext base
+    [[ "$name" == "$prefix"-* ]] || return 0
+    rest="${name#"$prefix"-}"
+    for ext in "${DUMP_EXTS[@]}"; do
+        [[ "$rest" == *"$ext" ]] || continue
+        base="${rest%"$ext"}"
+        [[ "$base" =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})-([0-9]{2})Uhr$ ]] || return 0
+        [ $((10#${BASH_REMATCH[4]})) -le 23 ] || return 0
+        date -d "${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]}" >/dev/null 2>&1 || return 0
+        printf '%s%s%s%s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"
+        return 0
+    done
+}
+
+# Zu löschende Dumps im Ordner $1 für das Präfix $2 mit den Aufbewahrungswerten $3..$7 (täglich,
+# wöchentlich, monatlich, jährlich, letzte) ermitteln. Ergebnis: Array HK_DELETE. Datum immer aus
+# dem Dateinamen. Zeiträume ohne Backup zählen nicht mit (es zählen die jüngsten Zeiträume, in denen
+# es ein Backup gibt). Der neueste Stand bleibt immer.
+hk_select() {
+    local target="$1" prefix="$2" kd="$3" kw="$4" km="$5" ky="$6" kl="$7"
+    local f name stamp s n b day rule limit
+    local -A STAMP_OF=() WEEK_OF=() KEEP_S=() SEEN=() HAVE=()
+    local -a ST=()
+    HK_DELETE=()
+    [ -d "$target" ] || return 0
+    for f in "$target"/*; do
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        name="${f##*/}"
+        stamp=$(hk_stamp "$name" "$prefix")
+        [ -n "$stamp" ] || continue
+        STAMP_OF["$f"]="$stamp"
+        HAVE["$stamp"]=1
+    done
+    [ "${#HAVE[@]}" -gt 0 ] || return 0
+    mapfile -t ST < <(printf '%s\n' "${!HAVE[@]}" | sort -r)
+    KEEP_S["${ST[0]}"]=1
+    n=0
+    for s in "${ST[@]}"; do
+        [ "$n" -lt "$kl" ] && KEEP_S["$s"]=1
+        n=$((n + 1))
+    done
+    for rule in daily weekly monthly yearly; do
+        case "$rule" in daily) limit="$kd" ;; weekly) limit="$kw" ;; monthly) limit="$km" ;; yearly) limit="$ky" ;; esac
+        [ "$limit" -gt 0 ] || continue
+        SEEN=(); n=0
+        for s in "${ST[@]}"; do
+            day="${s:0:8}"
+            case "$rule" in
+                daily) b="$day" ;;
+                weekly)
+                    if [ -z "${WEEK_OF[$day]}" ]; then
+                        WEEK_OF["$day"]=$(date -d "${day:0:4}-${day:4:2}-${day:6:2}" +%G-%V)
+                    fi
+                    b="${WEEK_OF[$day]}" ;;
+                monthly) b="${s:0:6}" ;;
+                yearly) b="${s:0:4}" ;;
+            esac
+            [ -n "${SEEN[$b]+x}" ] && continue
+            SEEN["$b"]=1
+            n=$((n + 1))
+            [ "$n" -le "$limit" ] && KEEP_S["$s"]=1
+        done
+    done
+    while IFS= read -r f; do
+        [ -z "${KEEP_S[${STAMP_OF[$f]}]+x}" ] && HK_DELETE+=("$f")
+    done < <(printf '%s\n' "${!STAMP_OF[@]}" | sort)
+}
+
+# PREFIX des Eintrags $1 (gelesen, nicht geladen). Leer, wenn er fehlt oder unkritische Zeichen verletzt.
+entry_prefix() {
+    local i="$1" conf prefix
+    if [ -n "${ENTRY_DIR[$i]}" ]; then
+        conf="${ENTRY_DIR[$i]}/db_${ENTRY_ENV[$i]}.conf"
+    else
+        conf=$(find_conf "db_${ENTRY_ENV[$i]}.conf") || return 0
+    fi
+    prefix=$(conf_value "$conf" PREFIX)
+    [[ "$prefix" =~ ^[A-Za-z0-9._-]+$ ]] && printf '%s' "$prefix"
+    return 0
+}
+
+# Housekeeping für den Eintrag $1 (nur aufrufen, wenn sein Dump erfolgreich war oder im --dry-run).
+# Ohne aktive Regel passiert nichts. Im --dry-run werden die Dateien nur genannt. Fehler in OUTPUT.
+HK_DRY_COUNT=0
+HK_ACTIVE_ENTRIES=0
+hk_entry() {
+    local i="$1" kd kw km ky kl prefix f
+    kd=$(hk_value "$i" daily); kw=$(hk_value "$i" weekly); km=$(hk_value "$i" monthly)
+    ky=$(hk_value "$i" yearly); kl=$(hk_value "$i" last)
+    [ $((kd + kw + km + ky + kl)) -gt 0 ] || return 0
+    HK_ACTIVE_ENTRIES=$((HK_ACTIVE_ENTRIES + 1))
+    prefix=$(entry_prefix "$i")
+    if [ -z "$prefix" ]; then
+        OUTPUT="PREFIX der Umgebung '${ENTRY_ENV[$i]}' nicht lesbar, Housekeeping übersprungen"
+        return 1
+    fi
+    hk_select "${ENTRY_TARGET[$i]}" "$prefix" "$kd" "$kw" "$km" "$ky" "$kl"
+    OUTPUT=""
+    for f in "${HK_DELETE[@]}"; do
+        if [ "$DRY_RUN" -eq 1 ]; then
+            echo "würde löschen: ${f}"
+            HK_DRY_COUNT=$((HK_DRY_COUNT + 1))
+        elif ! rm -f -- "$f"; then
+            OUTPUT+="${OUTPUT:+$'\n'}Konnte '${f}' nicht löschen"
+        fi
+    done
+    [ -z "$OUTPUT" ]
+}
+
 set -o pipefail
 FAILED=()
 TOTAL=0
@@ -384,19 +566,30 @@ for i in "${!ENTRY_ENV[@]}"; do
     TOTAL=$((TOTAL + 1))
     label="${ENTRY_ENV[$i]}"
     [ -n "${ENTRY_SUB[$i]}" ] && label="${ENTRY_SUB[$i]}/${label}"
-    if [ "$ROOT" -eq 1 ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+        OUTPUT="${ENTRY_ERR[$i]}"
+        [ -z "$OUTPUT" ]
+    elif [ "$ROOT" -eq 1 ]; then
         backup_entry_root "$i"
     else
         backup_entry_user "$i"
     fi
-    if [ $? -ne 0 ]; then
+    rc=$?
+    # Housekeeping nur nach erfolgreichem Dump (im --dry-run läuft kein Dump)
+    [ "$rc" -eq 0 ] && { hk_entry "$i"; rc=$?; }
+    if [ "$rc" -ne 0 ]; then
         FAILED+=("$label")
         DETAILS+=$'\n'"--- ${label}:"$'\n'"${OUTPUT}"$'\n'
     fi
 done
 
+if [ "$DRY_RUN" -eq 1 ]; then
+    [ "$HK_ACTIVE_ENTRIES" -eq 0 ] && echo "Housekeeping ist aus (kein KEEP_* gesetzt oder keep=none), es würde nichts gelöscht."
+    echo "Trockenlauf: ${HK_DRY_COUNT} Datei(en) würden gelöscht, es wurde nichts verändert."
+fi
+
 if [ "${#FAILED[@]}" -gt 0 ]; then
-    echo "Backup: ${#FAILED[@]} von ${TOTAL} fehlgeschlagen: ${FAILED[*]}" >&2
+    echo "$([ "$DRY_RUN" -eq 1 ] && echo Trockenlauf || echo Backup): ${#FAILED[@]} von ${TOTAL} fehlgeschlagen: ${FAILED[*]}" >&2
     printf '%s' "$DETAILS" >&2
     exit 1
 fi
