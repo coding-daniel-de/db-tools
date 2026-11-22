@@ -93,11 +93,19 @@ setlist ''; conf 'BACKUP_GPG_RECIPIENTS="a@test.local, b@test.local"'
 rrun --list "$LST"; rc=$?
 ok "Conf: Leerzeichen in BACKUP_GPG_RECIPIENTS ist ein Fehler" "[ $rc -eq 1 ] && grep -q 'BACKUP_GPG_RECIPIENTS' $T/stderr && [ ! -e $B ]"
 
-# ===== Normaler User: nie still unverschluesselt =====
-fresh; conf 'BACKUP_GPG_RECIPIENTS="a@test.local"'
+# ===== Normaler User: verschluesselt mit dem Schluesselbund des Users =====
+fresh; conf 'BACKUP_GPG_RECIPIENTS="a@test.local,b@test.local"'
 mkdir -p "$T/db-tools-conf"; cp "$T/kunde1/conf/db_live.conf" "$T/db-tools-conf/"
 urun --envs live; rc=$?
-ok "normaler User mit Empfaengern: Fehler, nichts abgelegt" "[ $rc -eq 1 ] && grep -q 'zentralen Lauf' $T/stderr && [ ! -e $B ]"
+UF=$(ls $B/p-kunde1-live-*.sql.gz.gpg 2>/dev/null | head -n 1)
+ok "normaler User: flach in BACKUP_DIR, .sql.gz.gpg, keine unverschluesselte Datei, still" "[ $rc -eq 0 ] && [ -n '$UF' ] && [ \$(ls $B | wc -l) -eq 1 ] && [ ! -s $T/stderr ] && [ \$(stat -c %a $UF) = 600 ]"
+ok "normaler User: a und b entschluesseln, Inhalt stimmt" "GNUPGHOME=$G/ka gpg --batch -q -d $UF 2>/dev/null | gunzip | grep -q 'CREATE TABLE t' && GNUPGHOME=$G/kb gpg --batch -q -d $UF 2>/dev/null | gunzip | grep -q 'INSERT INTO t'"
+fresh; conf 'BACKUP_GPG_RECIPIENTS="a@test.local,c@test.local"'
+urun --envs live; rc=$?
+ok "normaler User, fehlender Empfaenger: Fehler vor dem Dump, nichts abgelegt" "[ $rc -eq 1 ] && grep -q 'c@test.local' $T/stderr && [ ! -e $B ]"
+fresh; conf 'BACKUP_GPG_RECIPIENTS="a@test.local"'; printf '%s/kunde1/conf live gpg=none subdir=s\n' "$T" > "$T/u.list"
+urun --list "$T/u.list"; rc=$?
+ok "normaler User: gpg=none in der Liste, unverschluesselt" "[ $rc -eq 0 ] && ls $B/s/db-dumps/p-kunde1-live-*.sql.gz >/dev/null 2>&1 && ! ls $B/s/db-dumps/*.gpg >/dev/null 2>&1"
 urun --envs live --dry-run; rc=$?
 ok "--dry-run prueft die Schluessel nicht (kein Export)" "[ $rc -eq 0 ]"
 

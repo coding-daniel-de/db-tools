@@ -35,7 +35,7 @@ Achtung: Wer nur KEEP_DAILY=14 setzt, löscht alles, was älter als 14 Tage ist.
 keep_daily=, keep_weekly=, keep_monthly=, keep_yearly=, keep_last= einzelne Werte, keep=none schaltet
 das Housekeeping für den Eintrag ab.
 
-Verschlüsselung (optional, asymmetrisch mit GPG, nur im zentralen Lauf als root): BACKUP_GPG_RECIPIENTS
+Verschlüsselung (optional, asymmetrisch mit GPG, Schlüsselbund des laufenden Users, als root des zentralen Laufs): BACKUP_GPG_RECIPIENTS
 in der dbtools.conf (Empfänger mit Komma, ohne Leerzeichen, Verweise auf Schlüssel im GPG-Schlüsselbund
 von root). In der Liste überschreibt gpg=<empfänger,...> den Standard, gpg=none schaltet sie für den
 Eintrag ab. Vor dem ersten Dump wird geprüft, ob alle Schlüssel nutzbar sind, sonst Abbruch ohne Dump.
@@ -445,17 +445,13 @@ gpg_recipient_usable() {
 }
 
 # Vor dem ersten Dump: ist Verschlüsselung angefordert, muss gpg da sein, der Lauf zentral (als root)
-# stattfinden und jeder Empfänger nutzbar sein. Sonst Abbruch, es wird nichts unverschlüsselt abgelegt.
+# oder als User mit dessen Schlüsselbund stattfinden und jeder Empfänger nutzbar sein. Sonst Abbruch, es wird nichts unverschlüsselt abgelegt.
 if [ "$DRY_RUN" -eq 0 ]; then
     declare -A GPG_CHECKED=()
     GPG_ERRORS=()
     for i in "${!ENTRY_ENV[@]}"; do
         rec=$(entry_gpg "$i")
         [ -n "$rec" ] || continue
-        if [ "$ROOT" -eq 0 ]; then
-            GPG_ERRORS+=("Zeile ${ENTRY_LINE[$i]} (${ENTRY_ENV[$i]}): Verschlüsselung ist nur im zentralen Lauf als root vorgesehen, als normaler User wird nichts unverschlüsselt abgelegt (Abhilfe: gpg=none oder BACKUP_GPG_RECIPIENTS leeren)")
-            continue
-        fi
         if ! command -v gpg >/dev/null 2>&1; then
             GPG_ERRORS+=("gpg ist nicht installiert, wird für die Verschlüsselung aber benötigt")
             break
@@ -523,7 +519,35 @@ backup_entry_root() {
 
 # Ein Eintrag als normaler User: exportDB.sh schreibt selbst
 backup_entry_user() {
-    local i="$1" args
+    local i="$1" args rec r prefix file errf rc conf
+    local -a R ropts=()
+    rec=$(entry_gpg "$i")
+    if [ -n "$rec" ]; then
+        # Verschlüsselt: wie beim zentralen Lauf über stdout, gzip, gpg (Schlüsselbund des Users)
+        prefix=$(entry_prefix "$i")
+        if [ -z "$prefix" ]; then
+            OUTPUT="PREFIX der Umgebung '${ENTRY_ENV[$i]}' nicht lesbar oder enthält andere Zeichen als A-Za-z0-9._-"
+            return 1
+        fi
+        if ! OUTPUT=$(mkdir -p "${ENTRY_TARGET[$i]}" 2>&1); then
+            return 1
+        fi
+        file="${ENTRY_TARGET[$i]}/$(dump_file_name "$prefix").gpg"
+        args=("${ENTRY_ENV[$i]}" --stdout)
+        [ -n "${ENTRY_DIR[$i]}" ] && args+=(--conf-dir "${ENTRY_DIR[$i]}")
+        IFS=, read -ra R <<< "$rec"
+        for r in "${R[@]}"; do ropts+=(--recipient "$r"); done
+        errf=$(mktemp "${TMPDIR:-/tmp}/dbtools-backup.XXXXXX") || { OUTPUT="Temporäre Datei nicht anlegbar"; return 1; }
+        { "${SCRIPT_DIR}/exportDB.sh" "${args[@]}" </dev/null | gzip | gpg --batch --quiet --trust-model always -z 0 --encrypt "${ropts[@]}" > "$file"; } 2>"$errf"
+        rc=$?
+        OUTPUT=$(cat "$errf")
+        rm -f -- "$errf"
+        if [ "$rc" -ne 0 ]; then
+            rm -f -- "$file"
+            return 1
+        fi
+        return 0
+    fi
     args=("${ENTRY_ENV[$i]}" --no-encrypt --out "${ENTRY_TARGET[$i]}")
     [ -n "${ENTRY_DIR[$i]}" ] && args+=(--conf-dir "${ENTRY_DIR[$i]}")
     OUTPUT=$("${SCRIPT_DIR}/exportDB.sh" "${args[@]}" </dev/null 2>&1)
