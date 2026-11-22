@@ -53,6 +53,18 @@ KEEP_MONTHLY=""
 KEEP_YEARLY=""
 KEEP_LAST=""
 
+# Verschlüsselung der Backups von backupAll.sh (asymmetrisch mit GPG), STANDARDMÄSSIG AUS (leer).
+# Liste der Empfänger mit Komma, ohne Leerzeichen. Ein Empfänger ist ein Verweis auf einen Schlüssel im
+# GPG-Schlüsselbund von root (E-Mail-Adresse, Schlüssel-ID oder Fingerabdruck), nicht der Schlüssel selbst.
+# Der Admin importiert die öffentlichen Schlüssel vorher bewusst: gpg --import name.pub (als root).
+# Mehrere Empfänger: jeder öffnet den Dump mit seinem eigenen privaten Schlüssel. Verschlüsselt wird nur
+# im zentralen Lauf als root, nach dem Komprimieren. Fehlt ein Schlüssel oder ist er abgelaufen, bricht
+# backupAll.sh vor dem ersten Dump ab, es wird nie unverschlüsselt abgelegt, wenn Verschlüsselung
+# angefordert war. In der backup.list überschreibt gpg=<empfänger,...> den Wert, gpg=none schaltet ab.
+# ACHTUNG: Geht der private Schlüssel verloren, sind die Backups unbrauchbar.
+#   BACKUP_GPG_RECIPIENTS="admin@example.com,partner@example.com"
+BACKUP_GPG_RECIPIENTS=""
+
 # Rechte-Warnung: haben Gruppe oder andere irgendein Recht an einer db_<name>.conf (alles außer
 # 600/400), meldet jedes Tool beim Laden eine Warnung auf stderr (Lauf geht weiter). 0 schaltet ab.
 CHECK_CONF_PERMS=1

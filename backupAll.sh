@@ -35,6 +35,11 @@ Achtung: Wer nur KEEP_DAILY=14 setzt, löscht alles, was älter als 14 Tage ist.
 keep_daily=, keep_weekly=, keep_monthly=, keep_yearly=, keep_last= einzelne Werte, keep=none schaltet
 das Housekeeping für den Eintrag ab.
 
+Verschlüsselung (optional, asymmetrisch mit GPG, nur im zentralen Lauf als root): BACKUP_GPG_RECIPIENTS
+in der dbtools.conf (Empfänger mit Komma, ohne Leerzeichen, Verweise auf Schlüssel im GPG-Schlüsselbund
+von root). In der Liste überschreibt gpg=<empfänger,...> den Standard, gpg=none schaltet sie für den
+Eintrag ab. Vor dem ersten Dump wird geprüft, ob alle Schlüssel nutzbar sind, sonst Abbruch ohne Dump.
+
 Format der Liste: eine Zeile pro Eintrag, Leerzeichen/Tabs trennen die Felder, # und Leerzeilen
 werden ignoriert.
   <config-ordner>  <env,env,...>  [schlüssel=wert ...]
@@ -54,7 +59,7 @@ EOF
 }
 
 # Erlaubte Schlüssel der backup.list mit Prüfart. Jeder Teil trägt hier seine Schlüssel ein
-# (Teil 2: keep*, Teil 3: gpg). Prüfarten: name (A-Za-z0-9_-), none (nur der Wert "none"), uint (ganze Zahl ab 0), siehe list_key_check.
+# (keep*, gpg). Prüfarten: name (A-Za-z0-9_-), none (nur der Wert "none"), uint (ganze Zahl ab 0), recipients (GPG-Empfänger mit Komma, oder none), siehe list_key_check.
 declare -A LIST_KEYS=(
     [subdir]=name
     [keep]=none
@@ -63,6 +68,7 @@ declare -A LIST_KEYS=(
     [keep_monthly]=uint
     [keep_yearly]=uint
     [keep_last]=uint
+    [gpg]=recipients
 )
 
 # --- Optionen ---
@@ -169,6 +175,29 @@ if [ "${#KEEP_ERRORS[@]}" -gt 0 ]; then
     exit 1
 fi
 
+# GPG-Empfängerliste $1 (Komma, ohne Leerzeichen) prüfen: nur unkritische Zeichen (E-Mail-Adresse,
+# Schlüssel-ID, Fingerabdruck), keine leeren Namen, nichts mit - am Anfang. Fehlergrund auf stdout.
+check_recipients() {
+    local list="$1" r
+    local -a R
+    case "$list" in
+        ""|,*|*,|*,,*) echo "Die Empfängerliste '${list}' hat einen leeren Namen (Format: a@x.de,b@y.de, ohne Leerzeichen)"; return 1 ;;
+    esac
+    IFS=, read -ra R <<< "$list"
+    for r in "${R[@]}"; do
+        if ! [[ "$r" =~ ^[A-Za-z0-9@._+=][A-Za-z0-9@._+=-]*$ ]]; then
+            echo "Empfänger '${r}' ist ungültig (erlaubt: E-Mail-Adresse, Schlüssel-ID oder Fingerabdruck mit A-Za-z0-9@._+=-, nicht mit - am Anfang)"
+            return 1
+        fi
+    done
+    return 0
+}
+
+if [ -n "$BACKUP_GPG_RECIPIENTS" ] && ! err=$(check_recipients "$BACKUP_GPG_RECIPIENTS"); then
+    echo "Fehler in der dbtools.conf: BACKUP_GPG_RECIPIENTS: ${err}" >&2
+    exit 1
+fi
+
 # --- Listenparser ---
 
 ERRORS=()
@@ -187,6 +216,14 @@ list_key_check() {
         none)
             if [ "$2" != "none" ]; then
                 echo "Wert '${2}' für '${1}' ist ungültig (erlaubt: nur none)"
+                return 1
+            fi
+            ;;
+        recipients)
+            [ "$2" = "none" ] && return 0
+            local rerr
+            if ! rerr=$(check_recipients "$2"); then
+                echo "Wert für '${1}' ist ungültig: ${rerr} (oder none)"
                 return 1
             fi
             ;;
@@ -385,13 +422,68 @@ if [ "${#ERRORS[@]}" -gt 0 ]; then
     exit 1
 fi
 
+# --- Verschlüsselung: Empfänger je Eintrag und früher Schlüsselcheck ---
+
+# Wirksame GPG-Empfänger des Eintrags $1: Liste vor dbtools.conf, gpg=none schaltet ab. Leer heißt unverschlüsselt.
+entry_gpg() {
+    local v
+    v=$(entry_opt "$1" gpg)
+    [ "$v" = "none" ] && return 0
+    printf '%s' "${v:-$BACKUP_GPG_RECIPIENTS}"
+}
+
+# Prüft, ob für den Empfänger $1 ein Schlüssel im Schlüsselbund liegt, der sich wirklich zum
+# Verschlüsseln eignet (nicht abgelaufen, nicht widerrufen). Probeweise Verschlüsselung statt
+# Auswerten der Schlüsselliste: gpg selbst entscheidet, was nutzbar ist. Fehlergrund auf stdout.
+gpg_recipient_usable() {
+    local out
+    if ! out=$(printf 'x' | gpg --batch --quiet --trust-model always --encrypt --recipient "$1" 2>&1 >/dev/null); then
+        printf '%s' "$out" | head -n 3
+        return 1
+    fi
+    return 0
+}
+
+# Vor dem ersten Dump: ist Verschlüsselung angefordert, muss gpg da sein, der Lauf zentral (als root)
+# stattfinden und jeder Empfänger nutzbar sein. Sonst Abbruch, es wird nichts unverschlüsselt abgelegt.
+if [ "$DRY_RUN" -eq 0 ]; then
+    declare -A GPG_CHECKED=()
+    GPG_ERRORS=()
+    for i in "${!ENTRY_ENV[@]}"; do
+        rec=$(entry_gpg "$i")
+        [ -n "$rec" ] || continue
+        if [ "$ROOT" -eq 0 ]; then
+            GPG_ERRORS+=("Zeile ${ENTRY_LINE[$i]} (${ENTRY_ENV[$i]}): Verschlüsselung ist nur im zentralen Lauf als root vorgesehen, als normaler User wird nichts unverschlüsselt abgelegt (Abhilfe: gpg=none oder BACKUP_GPG_RECIPIENTS leeren)")
+            continue
+        fi
+        if ! command -v gpg >/dev/null 2>&1; then
+            GPG_ERRORS+=("gpg ist nicht installiert, wird für die Verschlüsselung aber benötigt")
+            break
+        fi
+        IFS=, read -ra R <<< "$rec"
+        for r in "${R[@]}"; do
+            [ -n "${GPG_CHECKED[$r]+x}" ] && continue
+            GPG_CHECKED[$r]=1
+            if ! err=$(gpg_recipient_usable "$r"); then
+                GPG_ERRORS+=("Empfänger '${r}': kein nutzbarer Schlüssel im Schlüsselbund von $(id -un) (fehlt, abgelaufen oder widerrufen). Abhilfe: gpg --import <schluessel.pub>. ${err}")
+            fi
+        done
+    done
+    if [ "${#GPG_ERRORS[@]}" -gt 0 ]; then
+        echo "Fehler: Verschlüsselung angefordert, aber nicht möglich. Es wurde kein Dump erstellt:" >&2
+        printf '  %s\n' "${GPG_ERRORS[@]}" >&2
+        exit 1
+    fi
+fi
+
 # --- Lauf ---
 
 # Ein Eintrag als root: Export mit den Rechten des Config-Besitzers, Dump (unkomprimiert) über
 # stdout, root komprimiert und schreibt. Root lädt keine Account-Datei, den PREFIX liest es nur
 # per grep (conf_value) und prüft ihn auf unkritische Zeichen. OUTPUT = Meldungen für den Fehlerfall.
 backup_entry_root() {
-    local i="$1" dir env conf owner prefix target file errf rc
+    local i="$1" dir env conf owner prefix target file errf rc rec r
+    local -a R ropts=()
     dir="${ENTRY_DIR[$i]}"; env="${ENTRY_ENV[$i]}"; owner="${ENTRY_OWNER[$i]}"; target="${ENTRY_TARGET[$i]}"
     conf="${dir}/db_${env}.conf"
     if [ -n "${ENTRY_ERR[$i]}" ]; then
@@ -407,8 +499,18 @@ backup_entry_root() {
         return 1
     fi
     file="${target}/$(dump_file_name "$prefix")"
+    rec=$(entry_gpg "$i")
     errf=$(mktemp "${TMPDIR:-/tmp}/dbtools-backup.XXXXXX") || { OUTPUT="Temporäre Datei nicht anlegbar"; return 1; }
-    { runuser -u "$owner" -- "${SCRIPT_DIR}/exportDB.sh" "$env" --stdout --conf-dir "$dir" </dev/null | gzip > "$file"; } 2>"$errf"
+    if [ -n "$rec" ]; then
+        # Verschlüsselt wird erst hier bei root (nach dem Komprimieren), der Account bekommt den Dump nie.
+        # -z 0: nicht erneut komprimieren. Schlüsselbund = das des laufenden Users (root).
+        file+=".gpg"
+        IFS=, read -ra R <<< "$rec"
+        for r in "${R[@]}"; do ropts+=(--recipient "$r"); done
+        { runuser -u "$owner" -- "${SCRIPT_DIR}/exportDB.sh" "$env" --stdout --conf-dir "$dir" </dev/null | gzip | gpg --batch --quiet --trust-model always -z 0 --encrypt "${ropts[@]}" > "$file"; } 2>"$errf"
+    else
+        { runuser -u "$owner" -- "${SCRIPT_DIR}/exportDB.sh" "$env" --stdout --conf-dir "$dir" </dev/null | gzip > "$file"; } 2>"$errf"
+    fi
     rc=$?
     OUTPUT=$(cat "$errf")
     rm -f -- "$errf"
@@ -430,8 +532,8 @@ backup_entry_user() {
 
 # --- Housekeeping ---
 
-# Endungen der eigenen Dumps (eine Stelle, Teil 3 ergänzt ".sql.gz.gpg")
-DUMP_EXTS=(".sql.gz")
+# Endungen der eigenen Dumps (eine Stelle)
+DUMP_EXTS=(".sql.gz" ".sql.gz.gpg")
 
 # Wert der Regel $2 (daily, weekly, monthly, yearly, last) beim Eintrag $1: Liste vor dbtools.conf,
 # keep=none schaltet alles ab. Gibt eine ganze Zahl aus, 0 heißt aus.

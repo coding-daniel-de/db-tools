@@ -9,11 +9,13 @@
 # Schlüssel: subdir (Ordnername unter BACKUP_DIR; als root ohne Angabe der Besitzer der Config,
 # als User ohne Angabe flach in BACKUP_DIR), keep_daily, keep_weekly, keep_monthly, keep_yearly, keep_last
 # (ganze Zahl, überschreibt nur diesen KEEP_*-Wert der dbtools.conf, 0 schaltet die Regel ab) und
-# keep=none (kein Housekeeping für diesen Eintrag).
+# keep=none (kein Housekeeping für diesen Eintrag), gpg=<empfänger,...> (Verschlüsselungsempfänger für
+# diesen Eintrag statt BACKUP_GPG_RECIPIENTS, nur zentral als root) und gpg=none (nicht verschlüsseln).
 #
 # Zentral als root (nur absolute Pfade, die Liste muss root gehören und darf nur root beschreibbar sein):
 #   /home/www-schlossnutzer/db-tools-conf   live,dev,rundgang   subdir=schloss
-#   /home/www-kunde2/db-tools-conf          live                keep=none
+#   /home/www-kunde2/db-tools-conf          live                keep=none gpg=none
+#   /home/www-kunde3/db-tools-conf          live                gpg=admin@example.com,partner@example.com
 #
 # Als normaler User (~/ ist erlaubt, eine Zeile mit nur Umgebungen nutzt die normale Config-Suche):
 #   ~/db-tools-conf   live,dev

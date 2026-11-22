@@ -100,9 +100,20 @@ is_reserved_env() {
     [ -n "$(reserved_purpose "$1")" ]
 }
 
-# Dump $1 mit dem Passwort aus DUMP_PASS entschlüsseln (Ausgabe auf stdout).
-# Das Passwort geht nur über den Dateideskriptor 3 an gpg (nie als Argument, sonst per ps sichtbar).
+# Ist der verschlüsselte Dump $1 asymmetrisch (für Empfänger) verschlüsselt? Sonst symmetrisch (Passwort).
+dump_is_asymmetric() {
+    gpg --batch --pinentry-mode cancel --list-packets "$1" 2>/dev/null | grep -q '^:pubkey enc packet:'
+}
+
+# Dump $1 entschlüsseln (Ausgabe auf stdout).
+# Asymmetrisch (DUMP_ASYM=1): gpg fragt selbst nach der Passphrase des privaten Schlüssels (Agent/Pinentry).
+# Symmetrisch: Das Passwort aus DUMP_PASS geht nur über den Dateideskriptor 3 an gpg (nie als Argument,
+# sonst per ps sichtbar).
 gpg_decrypt() {
+    if [ "$DUMP_ASYM" = "1" ]; then
+        gpg --quiet --decrypt "$1"
+        return
+    fi
     gpg --batch --quiet --pinentry-mode loopback --no-symkey-cache --passphrase-fd 3 -d "$1" \
         3< <(printf '%s' "$DUMP_PASS")
 }
@@ -217,16 +228,26 @@ find_latest_dump() {
 prompt_dump_password() {
     [[ "$FILE" == *.gpg ]] || return 0
     require_gpg || exit 1
-    IFS= read -r -s -p "Passwort für '$(basename "$FILE")': " DUMP_PASS
-    echo
     local MAGIC
+    DUMP_ASYM=0
+    if dump_is_asymmetric "$FILE"; then
+        DUMP_ASYM=1
+        # Für das Pinentry-Fenster im Terminal
+        GPG_TTY=$(tty 2>/dev/null) && export GPG_TTY
+        echo "Asymmetrisch verschlüsselter Dump: gpg fragt nach der Passphrase des privaten Schlüssels."
+    else
+        IFS= read -r -s -p "Passwort für '$(basename "$FILE")': " DUMP_PASS
+        echo
+    fi
     MAGIC=$(gpg_decrypt "$FILE" 2>/dev/null | head -c 2 | od -An -tx1 | tr -d ' ')
     if [ "$MAGIC" != "1f8b" ]; then
         unset DUMP_PASS
+        local WHY="Falsches Passwort oder beschädigter Dump!"
+        [ "$DUMP_ASYM" = "1" ] && WHY="Entschlüsselung nicht möglich (privater Schlüssel nicht im Schlüsselbund, falsche Passphrase oder beschädigter Dump)!"
         if [ "$ENV" = "decrypt" ]; then
-            echo "Fehler: Falsches Passwort oder beschädigter Dump!"
+            echo "Fehler: ${WHY}"
         else
-            echo "Fehler: Falsches Passwort oder beschädigter Dump! Die Datenbank wurde nicht angefasst."
+            echo "Fehler: ${WHY} Die Datenbank wurde nicht angefasst."
         fi
         exit 1
     fi

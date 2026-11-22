@@ -124,7 +124,7 @@ Der Import erkennt verschlüsselte Dumps an der Endung `.gpg` und fragt das Pass
 
 #### Automatisches Backup (Cron)
 
-`backupAll.sh` sichert Datenbank-Umgebungen unverschlüsselt nach `BACKUP_DIR` (in der `dbtools.conf`, ohne Angabe: `DUMP_DIR`). Was gesichert wird, steht in einer `backup.list` oder kommt per `--envs`:
+`backupAll.sh` sichert Datenbank-Umgebungen nach `BACKUP_DIR` (Standard unverschlüsselt, optional mit GPG, siehe unten) (in der `dbtools.conf`, ohne Angabe: `DUMP_DIR`). Was gesichert wird, steht in einer `backup.list` oder kommt per `--envs`:
 
 ```
 0 2 * * * /pfad/zu/db-tools/backupAll.sh --list /pfad/zu/backup.list
@@ -132,15 +132,42 @@ Der Import erkennt verschlüsselte Dumps an der Endung `.gpg` und fragt das Pass
 ```
 
 - **Aufruf:** `--list <datei>` oder `--envs a,b` (Namen der `db_<name>.conf`), beides zusammen ist ein Fehler. Ohne beides wird `backup.list` über die Config-Suche gesucht (wie die `db_*.conf`, erste Fundstelle gewinnt; als root zuletzt auch `/etc/db-tools/`, nie für normale User). Findet sich nichts: Fehler "nichts zu sichern". `BACKUP_ENVS` in der `dbtools.conf` gibt es nicht mehr, steht es noch dort, bricht das Skript mit einem Hinweis auf die passende Zeile ab.
-- **Listenformat:** eine Zeile pro Eintrag, Leerzeichen oder Tabs trennen die Felder, `#`-Zeilen und Leerzeilen werden ignoriert: `<config-ordner> <env,env,...> [schlüssel=wert]`. Eine Zeile mit nur einem Feld (`live,dev`) ist eine Umgebungsliste aus der normalen Config-Suche (nur für normale User). `~/` am Pfadanfang gilt nur für normale User, als root nur absolute Pfade. Pfade mit Leerzeichen gehen nicht (Symlink ohne Leerzeichen anlegen). Namen (Umgebung, `subdir`) nur `A-Za-z0-9_-`. Schlüssel: `subdir`, `keep_daily`, `keep_weekly`, `keep_monthly`, `keep_yearly`, `keep_last`, `keep=none`; unbekannte Schlüssel sind ein Fehler. Dieselbe Umgebung zweimal im selben Zielordner ist ein Fehler.
+- **Listenformat:** eine Zeile pro Eintrag, Leerzeichen oder Tabs trennen die Felder, `#`-Zeilen und Leerzeilen werden ignoriert: `<config-ordner> <env,env,...> [schlüssel=wert]`. Eine Zeile mit nur einem Feld (`live,dev`) ist eine Umgebungsliste aus der normalen Config-Suche (nur für normale User). `~/` am Pfadanfang gilt nur für normale User, als root nur absolute Pfade. Pfade mit Leerzeichen gehen nicht (Symlink ohne Leerzeichen anlegen). Namen (Umgebung, `subdir`) nur `A-Za-z0-9_-`. Schlüssel: `subdir`, `keep_daily`, `keep_weekly`, `keep_monthly`, `keep_yearly`, `keep_last`, `keep=none`, `gpg`; unbekannte Schlüssel sind ein Fehler. Dieselbe Umgebung zweimal im selben Zielordner ist ein Fehler.
 - **Ablage:** als normaler User flach in `BACKUP_DIR`, mit `subdir=name` in `BACKUP_DIR/<name>/db-dumps/`. Als root immer in `BACKUP_DIR/<subdir>/db-dumps/`, ohne `subdir` ist es der Besitzer der Config.
 - **Zentraler Lauf als root:** Der Export läuft pro Eintrag mit den Rechten des Config-Besitzers (`runuser`), der Dump kommt über die Standardausgabe, root komprimiert und schreibt. root lädt nie eine Datei aus einem Account. Beim Start werden geprüft: Die Liste gehört root und ist für Gruppe/andere nicht schreibbar, die Installation (Ordner, `backupAll.sh`, `exportDB.sh`, `dbtools-lib.sh`) gehört root und ist für Gruppe/andere nicht schreibbar (geprüft, bevor etwas davon geladen wird; Abhilfe: `chown -R root:root <ordner>`, `chmod -R go-w <ordner>`, Updates dann per `sudo`). Sonst Abbruch. Configs im zentralen Lauf dürfen keine Symlinks sein, der `PREFIX` darf nur `A-Za-z0-9._-` enthalten.
 - **Vorlage:** `conf/backup.list.example` (kopieren nach `backup.list`). Namensregel für Vorlagen in `conf/`: `<art>_template.conf` für Muster mit frei wählbarem Namen (`db_template.conf`, `remote_template.conf`, Kopie nach `db_<name>.conf`), `<name>.example` für festnamige Dateien (`dbtools.conf.example`, `backup.list.example`).
 - **Housekeeping (alte Dumps löschen):** Standardmäßig **aus**. Aktiv wird es nur, wenn in der `dbtools.conf` mindestens eines von `KEEP_DAILY`, `KEEP_WEEKLY`, `KEEP_MONTHLY`, `KEEP_YEARLY`, `KEEP_LAST` größer als 0 ist (leer, nicht gesetzt oder `0`: Regel aus; ohne aktive Regel wird nie etwas gelöscht). Die Semantik folgt `restic forget --keep-*`: Für jede Zeitspanne (Tag, ISO-Woche, Monat, Jahr) bleibt der neueste Dump, für die N jüngsten Spannen, in denen es überhaupt einen Dump gibt; `KEEP_LAST=n` behält zusätzlich die n neuesten. Ein Dump bleibt, wenn mindestens eine Regel ihn auswählt. Das Datum kommt aus dem Dateinamen. Empfehlung: `KEEP_DAILY=14`, `KEEP_WEEKLY=4`, `KEEP_MONTHLY=6` (Vorlage in `conf/dbtools.conf.example`). **Fallstrick:** Wer nur `KEEP_DAILY=14` setzt, löscht alles, was älter als 14 Tage ist, es bleiben keine wöchentlichen oder monatlichen Stände. In der Liste überschreiben `keep_daily=`, `keep_weekly=`, `keep_monthly=`, `keep_yearly=`, `keep_last=` nur den einzelnen Wert, `keep=none` schaltet das Housekeeping für den Eintrag ab. Vier Absicherungen: Der neueste Dump jeder Umgebung wird nie gelöscht, nach einem fehlgeschlagenen Dump wird für die Umgebung nichts gelöscht, es zählen Zeiträume mit Backups (ein Ausfall frisst keine alten Stände), und gelöscht werden nur Dateien, die dem Namensmuster der eigenen Dumps der Umgebung im selben Zielordner entsprechen. Gerechnet wird pro Umgebung (`live` und `dev` zählen nicht zusammen) und pro Zielordner. Es gibt kein Löschprotokoll. **Beim ersten Einschalten zuerst `backupAll.sh --dry-run` laufen lassen:** kein Export, nichts wird gelöscht, die Ausgabe nennt die Dateien, die das Housekeeping anhand der vorhandenen Dumps löschen würde. Im zentralen Lauf (root) kommen die `KEEP_*` nur aus root-eigenen Dateien, nie aus Account-Configs.
+- **Verschlüsselung:** siehe Abschnitt "Backups verschlüsseln (GPG)" unten.
 - **Rechte:** `umask 077` in allen Modi, das Skript ruft kein `chown`/`chmod` auf.
 - **Still bei Erfolg:** Das Skript gibt nichts aus, es gibt kein Log. Ob gesichert wurde, zeigt der Backup-Ordner.
 - **Bei Fehlern:** Meldung auf stderr ("2 von 5 fehlgeschlagen: live, kunde2" plus die Ausgabe der betroffenen Exporte) und Exit 1. Ein fehlgeschlagener Export stoppt die übrigen nicht, unvollständige Dateien werden gelöscht.
 - **Benachrichtigung:** Cron wertet den Exit-Code nicht aus, sondern schickt jede Ausgabe per Mail an `MAILTO` (in der Crontab setzen, der Server braucht dafür einen funktionierenden Mailversand). Weil das Skript nur bei Fehlern etwas ausgibt, kommt auch nur dann eine Mail.
+
+#### Backups verschlüsseln (GPG)
+
+`backupAll.sh` kann die Dumps **asymmetrisch** mit GPG verschlüsseln, ohne Tastatur und ohne dass der Server seine Backups wieder lesen kann (er kennt nur die öffentlichen Schlüssel). Standard: aus.
+
+- **Einstellung:** `BACKUP_GPG_RECIPIENTS` in der `dbtools.conf`, Liste mit Komma ohne Leerzeichen (`admin@example.com,partner@example.com`). Ein Empfänger ist ein **Verweis auf einen Schlüssel im GPG-Schlüsselbund** (E-Mail-Adresse, Schlüssel-ID oder Fingerabdruck, wie GPG sie akzeptiert), nicht der Schlüssel selbst. Bei mehreren Empfängern öffnet jeder den Dump mit seinem **eigenen** privaten Schlüssel, nie mit einem gemeinsamen.
+- **Liste:** `gpg=<empfänger,...>` überschreibt den Standard für den Eintrag, `gpg=none` schaltet die Verschlüsselung für ihn ab. Die Liste hat Vorrang vor der Conf. Ohne Angabe an beiden Stellen bleibt der Dump unverschlüsselt.
+- **Wo verschlüsselt wird:** nur im zentralen Lauf als root, nach dem Komprimieren (`gzip | gpg --encrypt`, je Empfänger ein `--recipient`, `--trust-model always`, weil ein Admin die Schlüssel bewusst importiert). Datei: `<Präfix>-JJJJ-MM-TT-HHUhr.sql.gz.gpg`. Es gilt das Schlüsselbund von root, der Account bekommt den Dump nie im Klartext. Als normaler User mit angeforderter Verschlüsselung gibt es einen Fehler (nichts wird abgelegt).
+- **Früh prüfen:** Vor dem ersten Dump wird für jeden Empfänger probeweise verschlüsselt. Fehlt der Schlüssel, ist er abgelaufen oder widerrufen, bricht der Lauf mit klarer Meldung ab (Hinweis auf `gpg --import`) und legt **gar nichts** ab, auch keinen unverschlüsselten Dump. `--dry-run` prüft nicht.
+- **Housekeeping, Import:** Housekeeping erkennt `.sql.gz.gpg` wie `.sql.gz`. `importDB.sh` und `decryptDB.sh` kennen die Endung. Bei asymmetrischen Dumps erkennen sie die Art selbst und lassen gpg nach der Passphrase des privaten Schlüssels fragen (Pinentry), bei symmetrischen (Export mit Passwort) wie bisher nach dem Passwort.
+
+**Einrichtung:**
+
+```
+# auf dem eigenen Rechner: öffentlichen Schlüssel exportieren
+gpg --export --armor admin@example.com > admin.pub
+# auf den Server kopieren, dort als root importieren
+sudo gpg --import admin.pub
+# dann den Empfänger in dbtools.conf bzw. backup.list eintragen
+```
+
+**Entschlüsselt wird lokal:** `db-fetch` holt die Datei, `db-decrypt` bzw. `db-import` läuft auf dem eigenen Rechner mit dem privaten Schlüssel im lokalen Schlüsselbund.
+
+**Warnung:** Geht der private Schlüssel verloren, sind alle damit verschlüsselten Backups unbrauchbar. Den privaten Schlüssel gesichert aufbewahren (und seine Passphrase). Ausbau denkbar: Empfänger pro Account, dann kann auch ein Lesezugriff pro Account die verschlüsselten Dumps nicht ohne dessen Schlüssel lesen.
+
+**Datenschutz (DSGVO):** Verschlüsselung ist bei einem fremden Storage die übliche Absicherung, ersetzt aber keinen Auftragsverarbeitungsvertrag.
 
 Dafür versteht `exportDB.sh` Optionen, die auch einzeln nutzbar sind: `--no-encrypt` (keine Rückfrage zur Verschlüsselung), `--out <ordner>` (Zielordner, relativ zum aktuellen Ordner, hat Vorrang vor `DUMP_DIR`), `--conf-dir <ordner>` (Configs nur aus diesem Ordner) und `--stdout` (unkomprimierter Dump auf stdout, Meldungen auf stderr, für den zentralen Lauf).
 
