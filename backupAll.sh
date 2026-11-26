@@ -11,6 +11,11 @@
 # Dumps und Ordner nur für den Besitzer, in allen Modi. Kein chown/chmod im Skript.
 umask 077
 
+# Cron startet mit PATH=/usr/bin:/bin, runuser liegt aber in /usr/sbin. Die sbin-Ordner hinten
+# anhängen (der übergebene PATH hat Vorrang).
+PATH="${PATH:+$PATH:}/usr/local/sbin:/usr/sbin:/sbin"
+export PATH
+
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 
 usage() {
