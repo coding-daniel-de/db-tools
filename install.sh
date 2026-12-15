@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Legt Symlinks für die Tools in einem Ordner im PATH an, damit sie ohne Pfad aufrufbar sind:
-# db-export, db-import, db-decrypt, db-send, db-fetch, db-configs, db-init-config (backupAll.sh läuft per Cron mit vollem Pfad und bekommt keinen).
+# db-export, db-import, db-decrypt, db-sql, db-send, db-fetch, db-configs, db-init-config (backupAll.sh läuft per Cron mit vollem Pfad und bekommt keinen).
 # Nutzung: ./install.sh [--path] [ziel-ordner]    (Standard: ~/bin)
 #          sudo ./install.sh --global
 #   --path     Eintragungen in ~/.bashrc (PATH, Tab-Vervollständigung) und bei Bedarf in die Login-Datei ohne Rückfrage vornehmen
@@ -56,12 +56,13 @@ declare -A LINKS=(
     [db-export]="exportDB.sh"
     [db-import]="importDB.sh"
     [db-decrypt]="decryptDB.sh"
+    [db-sql]="sqlDB.sh"
     [db-send]="sendDB.sh"
     [db-fetch]="fetchDB.sh"
     [db-configs]="configsDB.sh"
     [db-init-config]="initConfigDB.sh"
 )
-NAMES=(db-export db-import db-decrypt db-send db-fetch db-configs db-init-config)
+NAMES=(db-export db-import db-decrypt db-sql db-send db-fetch db-configs db-init-config)
 
 # Global: root nötig und die Installation muss für andere Accounts les- und ausführbar sein
 # (root kann alles lesen und würde das sonst nicht merken). Es wird nichts geändert, nur geprüft.

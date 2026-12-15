@@ -13,9 +13,9 @@ Damit die Tools ohne Pfad aufrufbar sind, legt `install.sh` Symlinks in einem Or
 sudo ./install.sh --global    # für alle Accounts eines Servers, siehe "Globale Installation"
 ```
 
-Die Befehle: `db-export` (`exportDB.sh`), `db-import` (`importDB.sh`) und `db-decrypt` (`decryptDB.sh`), `db-send` (`sendDB.sh`) und `db-fetch` (`fetchDB.sh`), `db-configs` (`configsDB.sh`, Übersicht aller Configs) sowie `db-init-config` (`initConfigDB.sh`, legt den User-Ordner `~/db-tools-conf/` an, siehe unten). `backupAll.sh` bekommt keinen Symlink, es läuft per Cron mit vollem Pfad. Der Zielordner wird bei Bedarf angelegt. Liegt er nicht im `PATH`, fragt `install.sh` im Terminal, ob es den Eintrag in die `~/.bashrc` schreiben soll (mit `--path` ohne Rückfrage; der Eintrag trägt einen Marker (`# bin-path`, derselbe wie bei remote-tools) und kommt nie doppelt). Ohne Terminal und ohne `--path` zeigt es nur die passende Zeile (`~/.profile` nimmt `~/bin` und `~/.local/bin` auf Debian/Ubuntu nur auf, wenn der Ordner beim Login schon existiert). Bindet die Datei, die bash beim Login liest (`~/.bash_profile`, sonst `~/.bash_login`, sonst `~/.profile`), die `~/.bashrc` nicht ein, schlägt `install.sh` (nach Rückfrage, mit `--path` ohne) die Zeile `[ -f ~/.bashrc ] && . ~/.bashrc` dort vor, sonst fehlt der PATH-Eintrag beim SSH-Login (typisch bei einem eigenen `.bash_profile`). Die Hilfsfunktionen dafür stehen in `lib/shell-setup.sh`, laufen ohne `realpath` und ergänzen nur. Ein erneuter Aufruf ist gefahrlos; existiert am Ziel schon etwas anderes (fremde Datei, Symlink woandershin), bricht `install.sh` ab und überschreibt nichts.
+Die Befehle: `db-export` (`exportDB.sh`), `db-import` (`importDB.sh`) und `db-decrypt` (`decryptDB.sh`), `db-sql` (`sqlDB.sh`, SQL ausführen oder mysql-Shell, siehe unten), `db-send` (`sendDB.sh`) und `db-fetch` (`fetchDB.sh`), `db-configs` (`configsDB.sh`, Übersicht aller Configs) sowie `db-init-config` (`initConfigDB.sh`, legt den User-Ordner `~/db-tools-conf/` an, siehe unten). `backupAll.sh` bekommt keinen Symlink, es läuft per Cron mit vollem Pfad. Der Zielordner wird bei Bedarf angelegt. Liegt er nicht im `PATH`, fragt `install.sh` im Terminal, ob es den Eintrag in die `~/.bashrc` schreiben soll (mit `--path` ohne Rückfrage; der Eintrag trägt einen Marker (`# bin-path`, derselbe wie bei remote-tools) und kommt nie doppelt). Ohne Terminal und ohne `--path` zeigt es nur die passende Zeile (`~/.profile` nimmt `~/bin` und `~/.local/bin` auf Debian/Ubuntu nur auf, wenn der Ordner beim Login schon existiert). Bindet die Datei, die bash beim Login liest (`~/.bash_profile`, sonst `~/.bash_login`, sonst `~/.profile`), die `~/.bashrc` nicht ein, schlägt `install.sh` (nach Rückfrage, mit `--path` ohne) die Zeile `[ -f ~/.bashrc ] && . ~/.bashrc` dort vor, sonst fehlt der PATH-Eintrag beim SSH-Login (typisch bei einem eigenen `.bash_profile`). Die Hilfsfunktionen dafür stehen in `lib/shell-setup.sh`, laufen ohne `realpath` und ergänzen nur. Ein erneuter Aufruf ist gefahrlos; existiert am Ziel schon etwas anderes (fremde Datei, Symlink woandershin), bricht `install.sh` ab und überschreibt nichts.
 
-**Tab-Vervollständigung:** `install.sh` trägt außerdem eine Source-Zeile für `dbtools-completion.sh` in die `~/.bashrc` ein (Rückfrage im Terminal, mit `--path` ohne; kommt nie doppelt, erkennbar am Kommentar `# db-tools: Tab-Vervollständigung`). Danach vervollständigt `db-import <TAB>` und `db-export <TAB>` die Datenbank-Umgebungen (dazu die reservierten Wörter `ddev` bzw. `ddev`/`decrypt`, nur wo das Skript sie akzeptiert), `db-send <TAB>` und `db-fetch <TAB>` die Server, `--from`/`--env` die Umgebungen und `--out` Ordner. Die Namen werden erst beim Tab-Druck gelesen, nicht beim Shell-Start.
+**Tab-Vervollständigung:** `install.sh` trägt außerdem eine Source-Zeile für `dbtools-completion.sh` in die `~/.bashrc` ein (Rückfrage im Terminal, mit `--path` ohne; kommt nie doppelt, erkennbar am Kommentar `# db-tools: Tab-Vervollständigung`). Danach vervollständigt `db-sql <TAB>` die Umgebungen (und `--file` Dateien), `db-import <TAB>` und `db-export <TAB>` die Datenbank-Umgebungen (dazu die reservierten Wörter `ddev` bzw. `ddev`/`decrypt`, nur wo das Skript sie akzeptiert), `db-send <TAB>` und `db-fetch <TAB>` die Server, `--from`/`--env` die Umgebungen und `--out` Ordner. Die Namen werden erst beim Tab-Druck gelesen, nicht beim Shell-Start.
 
 ### Globale Installation (Server mit mehreren Accounts)
 
@@ -348,6 +348,24 @@ Standardmäßig bleibt die Datei komprimiert (`.sql.gz`), denn sie ist entpackt 
 zless dump.sql.gz
 zgrep "suchbegriff" dump.sql.gz
 ```
+
+## SQL ausführen (`db-sql`)
+
+Für schnelle Abfragen oder Änderungen auf einer Umgebung, wenn kein phpMyAdmin zur Hand ist. Der Befehl nimmt die Zugangsdaten aus `db_<umgebung>.conf` (inklusive SSH-Tunnel, siehe unten), das Passwort geht nie als Argument an `mysql`.
+
+```
+db-sql <umgebung> [statement] [--file datei.sql] [--configs]
+
+db-sql live                              interaktive mysql-Shell
+db-sql live "SELECT COUNT(*) FROM pages" ein Statement ausführen (Ausgabe als Tabelle, wenn sie im Terminal landet)
+db-sql live --file aenderung.sql         Datei ausführen
+echo "SHOW TABLES" | db-sql live         Statements von der Standardeingabe
+db-sql --configs                         vorhandene Umgebungen anzeigen
+```
+
+- **Entscheidung:** Es gibt keine Schreibsperre (kein Read-only-Modus, keine Rückfrage bei `live`) und keine Protokollierung der Statements (sie könnten Daten oder Passwörter in Dateien schreiben). Was du eingibst, läuft sofort. Für wiederholbare Änderungen bleibt `db-import --patch` der saubere Weg.
+- Statement und `--file` schließen sich aus. Ohne beides liest `mysql` im Terminal interaktiv, sonst von der Standardeingabe. Der Exit-Code ist der von `mysql`.
+- Läuft auch auf Servern (globale Installation), braucht dort nur den `mysql`-Client.
 
 ## Dateien zwischen Rechner und Server (`db-send`, `db-fetch`)
 

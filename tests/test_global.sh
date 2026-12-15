@@ -12,7 +12,7 @@ ETC="$T/etc/db-tools"; export DBTOOLS_GLOBAL_ETC_DIR="$ETC"
 BC="$T/etc/bash_completion.d"; PD="$T/etc/profile.d"; mkdir -p "$BC" "$PD"
 export DBTOOLS_GLOBAL_COMPLETION_DIR="$BC" DBTOOLS_GLOBAL_PROFILE_DIR="$PD"
 H="$T/hg"; mkdir -p "$H"; : > "$H/.bashrc"; export HOME="$H"
-NAMES="db-export db-import db-decrypt db-send db-fetch db-configs db-init-config"
+NAMES="db-export db-import db-decrypt db-sql db-send db-fetch db-configs db-init-config"
 
 # --- ohne root: Abbruch, nichts angelegt ---
 STUB_ID_U=1000 "$INST/install.sh" --global >$T/out 2>&1; rc=$?
@@ -21,14 +21,14 @@ ok "global: ohne root Abbruch mit Hinweis auf sudo, nichts angelegt" "[ $rc -ne 
 # --- als root: Symlinks, kein PATH-Eintrag, keine Login-Kette ---
 STUB_ID_U=0 "$INST/install.sh" --global </dev/null >$T/out 2>&1; rc=$?
 all=1; for n in $NAMES; do [ -L "$G/$n" ] || all=0; done
-ok "global: Exit 0, sieben Symlinks im Zielordner" "[ $rc -eq 0 ] && [ $all -eq 1 ] && [ \"\$(ls $G | wc -l)\" -eq 7 ]"
+ok "global: Exit 0, acht Symlinks im Zielordner" "[ $rc -eq 0 ] && [ $all -eq 1 ] && [ \"\$(ls $G | wc -l)\" -eq 8 ]"
 ok "global: Symlink db-init-config zeigt auf initConfigDB.sh der Installation" "[ \"\$(readlink $G/db-init-config)\" = '$INST/initConfigDB.sh' ] && [ \"\$(readlink $G/db-export)\" = '$INST/exportDB.sh' ]"
 ok "global: ~/.bashrc und Login-Dateien unberührt, kein PATH-Hinweis" "[ ! -s $H/.bashrc ] && [ ! -e $H/.profile ] && [ ! -e $H/.bash_profile ] && ! grep -q 'liegt nicht im PATH' $T/out"
 ok "global: Completion als Symlink in bash_completion.d, Hinweis auf db-init-config" "[ \"\$(readlink $BC/db-tools)\" = '$INST/dbtools-completion.sh' ] && grep -q 'db-init-config' $T/out && [ -z \"\$(ls -A $PD)\" ]"
 
 # --- zweiter Lauf, Konflikt ---
 STUB_ID_U=0 "$INST/install.sh" --global >$T/out 2>&1; rc=$?
-ok "global: zweiter Lauf ok, nichts zu tun" "[ $rc -eq 0 ] && [ \"\$(grep -c 'Schon vorhanden' $T/out)\" -eq 11 ]"
+ok "global: zweiter Lauf ok, nichts zu tun" "[ $rc -eq 0 ] && [ \"\$(grep -c 'Schon vorhanden' $T/out)\" -eq 12 ]"
 
 # --- /etc/db-tools/: Ordner und Vorlagen, nie überschreiben ---
 ok "global: /etc/db-tools angelegt (755), Vorlagen 644 und identisch, keine fertige backup.list" "[ \"\$(stat -c %a $ETC)\" = 755 ] && cmp -s $ETC/backup.list.example $REPO/conf/backup.list.example && cmp -s $ETC/dbtools.conf.example $REPO/conf/dbtools.conf.example && [ \"\$(stat -c %a $ETC/backup.list.example)\" = 644 ] && [ ! -e $ETC/backup.list ] && [ ! -e $ETC/dbtools.conf ]"
@@ -85,7 +85,7 @@ STUB_ID_U=0 DBTOOLS_GLOBAL_BIN="$G3" "$INST/install.sh" --global >$T/out 2>&1; r
 ok "global: Vorlage nicht lesbar für andere -> Abbruch" "[ $rc -ne 0 ] && grep -qF 'db_template.conf (fehlt: r' $T/out"
 chmod o+r "$INST/conf/db_template.conf"
 STUB_ID_U=0 DBTOOLS_GLOBAL_BIN="$G3" "$INST/install.sh" --global >$T/out 2>&1
-ok "global: nach Korrektur der Rechte läuft es durch" "[ \"\$(ls $G3 | wc -l)\" -eq 7 ]"
+ok "global: nach Korrektur der Rechte läuft es durch" "[ \"\$(ls $G3 | wc -l)\" -eq 8 ]"
 
 # --- Kombinationen ---
 for args in "--global --path" "--global $T/x" "--path --global"; do

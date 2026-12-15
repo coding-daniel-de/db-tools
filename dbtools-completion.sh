@@ -1,4 +1,4 @@
-# Tab-Vervollständigung für db-export, db-import, db-decrypt, db-send, db-fetch, db-init-config (bash).
+# Tab-Vervollständigung für db-export, db-import, db-decrypt, db-sql, db-send, db-fetch, db-init-config (bash).
 # Wird per source aus der ~/.bashrc geladen (install.sh trägt das ein), nicht ausführbar.
 # Die Config-Namen werden erst beim Tab-Druck gelesen (über configsDB.sh --names), nicht beim Shell-Start.
 
@@ -26,6 +26,7 @@ _dbtools_complete() {
         if [ "$prev" = "$opt" ]; then
             case "$kind" in
                 dir) mapfile -t COMPREPLY < <(compgen -d -- "$cur") ;;
+                file) mapfile -t COMPREPLY < <(compgen -f -- "$cur") ;;
                 *) mapfile -t COMPREPLY < <(compgen -W "$(_dbtools_names "$kind")" -- "$cur") ;;
             esac
             return 0
@@ -35,6 +36,7 @@ _dbtools_complete() {
             local val="${cur#*=}"
             case "$kind" in
                 dir) mapfile -t COMPREPLY < <(compgen -d -- "$val") ;;
+                file) mapfile -t COMPREPLY < <(compgen -f -- "$val") ;;
                 *) mapfile -t COMPREPLY < <(compgen -W "$(_dbtools_names "$kind")" -- "$val") ;;
             esac
             COMPREPLY=("${COMPREPLY[@]/#/${opt}=}")
@@ -80,6 +82,10 @@ _dbtools_complete_export() {
 _dbtools_complete_import() {
     _dbtools_complete db "ddev decrypt" "--from --latest --gunzip --patch --configs" "--from:db"
 }
+_dbtools_complete_sql() {
+    # db-sql <umgebung> [statement] [--file datei]: Position 2 ist ein Statement, dafür gibt es nichts zu vervollständigen
+    _dbtools_complete db "" "--file --configs" "--file:file"
+}
 _dbtools_complete_decrypt() {
     # db-decrypt ist importDB.sh decrypt: kein Ziel an Position 1, die Position gehört dem Dateinamen
     local cur="${COMP_WORDS[COMP_CWORD]}" prev="${COMP_WORDS[COMP_CWORD-1]}"
@@ -105,6 +111,7 @@ _dbtools_complete_initconfig() {
 complete -o default -F _dbtools_complete_export db-export
 complete -o default -F _dbtools_complete_import db-import
 complete -o default -F _dbtools_complete_decrypt db-decrypt
+complete -o default -F _dbtools_complete_sql db-sql
 complete -o default -F _dbtools_complete_transfer db-send
 complete -o default -F _dbtools_complete_transfer db-fetch
 complete -F _dbtools_complete_initconfig db-init-config
