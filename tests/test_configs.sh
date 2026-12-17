@@ -110,5 +110,5 @@ ok "Completion db-import --from: Umgebungen ohne reservierte Woerter" "[ \"\$(co
 ok "Completion db-send --env: Datenbank-Umgebungen" "[ \"\$(comp db-send srv --env 'b')\" = 'beide ' ]"
 ok "Completion: Position 2 nach Umgebung bietet keine Umgebungen" "[ -z \"\$(comp db-import test n | tr -d ' ')\" ]"
 ok "Completion: Option nach --from zaehlt nicht als Position" "[ \"\$(comp db-import --from dev 'n')\" = 'nurconf ' ]"
-ok "Completion Optionen" "[ \"\$(comp db-send srv -- )\" = '--configs --env --patch ' ]"
+ok "Completion Optionen" "[ \"\$(comp db-send srv -- )\" = '--configs --env --help --patch ' ]"
 rm -rf "$T"; exit $PASSFAIL

@@ -3,6 +3,35 @@
 # Ohne Statement: interaktive mysql-Shell. Es gibt keine Schreibsperre und keine Protokollierung (Entscheidung).
 # Nutzung: sqlDB.sh <umgebung> [statement] [--file datei.sql] [--configs]
 
+# Hilfe zuerst, bevor Configs gelesen oder Verbindungen geöffnet werden
+for ARG in "$@"; do
+    case "$ARG" in
+        -h|--help)
+            cat <<'HILFE'
+db-sql: SQL auf einer Datenbank-Umgebung ausführen
+
+Nutzung:
+  db-sql <umgebung> [statement] [optionen]
+
+Ohne Statement und ohne --file öffnet sich die interaktive mysql-Shell.
+Keine Schreibsperre: Was du eingibst, läuft sofort.
+
+Optionen:
+  --file <datei.sql>   Statements aus dieser Datei ausführen
+  --configs            vorhandene Umgebungen anzeigen
+  -h, --help           diese Hilfe
+
+Beispiele:
+  db-sql live
+  db-sql live "SELECT COUNT(*) FROM pages"
+  db-sql dev --file aenderung.sql
+  echo "SHOW TABLES" | db-sql dev
+HILFE
+            exit 0
+            ;;
+    esac
+done
+
 # Optionen (--...) an beliebiger Stelle herausnehmen, danach gelten nur noch die Positionsparameter
 SQL_FILE=""
 SHOW_CONFIGS=0

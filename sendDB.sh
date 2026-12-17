@@ -1,5 +1,34 @@
 #!/bin/bash
 
+# Hilfe zuerst, bevor Configs gelesen oder Verbindungen geöffnet werden
+for ARG in "$@"; do
+    case "$ARG" in
+        -h|--help)
+            cat <<'HILFE'
+db-send: Dump oder Patch-Datei per scp auf einen Server kopieren
+
+Nutzung:
+  db-send <server> [datei] [optionen]
+
+<server> ist der Name einer remote_<server>.conf. Ohne Datei erscheint eine Liste.
+Es wird nur kopiert, nicht importiert.
+
+Optionen:
+  --env <umgebung>     Liste auf die Dumps dieser Umgebung eingrenzen
+  --patch              Patch-Datei statt Dump
+  --configs            vorhandene Server anzeigen
+  -h, --help           diese Hilfe
+
+Beispiele:
+  db-send projekt-live
+  db-send projekt-live dump.sql.gz
+  db-send projekt-live fix.sql --patch
+HILFE
+            exit 0
+            ;;
+    esac
+done
+
 # Ordner dieses Skripts ermitteln, damit der Aufruf aus jedem Ordner (und per Symlink) funktioniert
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 source "${SCRIPT_DIR}/dbtools-lib.sh" || exit 1

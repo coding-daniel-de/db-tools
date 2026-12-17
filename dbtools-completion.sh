@@ -79,14 +79,14 @@ _dbtools_complete() {
 }
 
 _dbtools_complete_export() {
-    _dbtools_complete db "ddev" "--dry-run --no-encrypt --out --configs --tables --stdout --conf-dir" "--out:dir --conf-dir:dir --tables:none"
+    _dbtools_complete db "ddev" "--dry-run --no-encrypt --out --configs --tables --stdout --conf-dir --help" "--out:dir --conf-dir:dir --tables:none"
 }
 _dbtools_complete_import() {
-    _dbtools_complete db "ddev decrypt" "--from --latest --gunzip --patch --configs" "--from:db"
+    _dbtools_complete db "ddev decrypt" "--from --latest --gunzip --patch --configs --help" "--from:db"
 }
 _dbtools_complete_sql() {
     # db-sql <umgebung> [statement] [--file datei]: Position 2 ist ein Statement, dafür gibt es nichts zu vervollständigen
-    _dbtools_complete db "" "--file --configs" "--file:file"
+    _dbtools_complete db "" "--file --configs --help" "--file:file"
 }
 _dbtools_complete_decrypt() {
     # db-decrypt ist importDB.sh decrypt: kein Ziel an Position 1, die Position gehört dem Dateinamen
@@ -94,13 +94,13 @@ _dbtools_complete_decrypt() {
     if [ "$prev" = "--from" ]; then
         mapfile -t COMPREPLY < <(compgen -W "$(_dbtools_names db)" -- "$cur")
     elif [[ "$cur" == -* ]]; then
-        mapfile -t COMPREPLY < <(compgen -W "--from --latest --gunzip --configs" -- "$cur")
+        mapfile -t COMPREPLY < <(compgen -W "--from --latest --gunzip --configs --help" -- "$cur")
     else
         mapfile -t COMPREPLY < <(compgen -f -- "$cur")
     fi
 }
 _dbtools_complete_transfer() {
-    _dbtools_complete remote "" "--env --patch --configs" "--env:db"
+    _dbtools_complete remote "" "--env --patch --configs --help" "--env:db"
 }
 _dbtools_complete_initconfig() {
     # db-init-config [name] [--templates]: der Name ist neu, dafür gibt es nichts zu vervollständigen

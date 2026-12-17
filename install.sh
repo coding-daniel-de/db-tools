@@ -14,6 +14,31 @@
 #              und kopiert backup.list.example und dbtools.conf.example als Vorlage hinein. Vorhandene Dateien werden nie überschrieben.
 #              Bricht ab, wenn die Installation für andere Accounts nicht erreichbar ist (Empfehlung: Klon nach /opt/db-tools).
 
+# Hilfe zuerst, bevor Configs gelesen oder Verbindungen geöffnet werden
+for ARG in "$@"; do
+    case "$ARG" in
+        -h|--help)
+            cat <<'HILFE'
+install.sh: Befehle der db-tools als Symlinks installieren
+
+Nutzung:
+  ./install.sh [--path] [ziel-ordner]   für diesen User (Standard: ~/bin)
+  sudo ./install.sh --global            für alle Accounts, nach /usr/local/bin
+
+Optionen:
+  --path               PATH und Tab-Vervollständigung ohne Rückfrage eintragen
+  --global             global installieren, braucht root (nicht mit --path oder Zielordner)
+  -h, --help           diese Hilfe
+
+Beispiele:
+  ./install.sh --path
+  sudo /opt/db-tools/install.sh --global
+HILFE
+            exit 0
+            ;;
+    esac
+done
+
 REPO_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 source "${REPO_DIR}/lib/shell-setup.sh" || exit 1
 

@@ -106,6 +106,8 @@ Die Tabelle zeigt Name, Ziel (bei Umgebungen DB-Host/Name und Präfix, bei Serve
 
 ## Nutzung
 
+Jeder Befehl zeigt mit `--help` oder `-h` Aufruf, Optionen und Beispiele (z. B. `db-export --help`). Die Texte stehen oben im jeweiligen Skript und werden bei neuen Optionen mit angepasst.
+
 ### Export
 
 ```

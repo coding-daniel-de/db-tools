@@ -7,6 +7,27 @@
 #
 # Intern für die Tab-Vervollständigung: configsDB.sh --names <db|remote> gibt nur die Namen aus.
 
+# Hilfe zuerst, bevor Configs gelesen oder Verbindungen geöffnet werden
+for ARG in "$@"; do
+    case "$ARG" in
+        -h|--help)
+            cat <<'HILFE'
+db-configs: alle Datenbank-Umgebungen und Server anzeigen (ohne Passwörter)
+
+Nutzung:
+  db-configs
+
+Gesucht wird in ~/db-tools-conf/, conf/ und im Skript-Ordner.
+Neue Config anlegen: db-init-config <name>
+
+Optionen:
+  -h, --help           diese Hilfe
+HILFE
+            exit 0
+            ;;
+    esac
+done
+
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 source "${SCRIPT_DIR}/dbtools-lib.sh" || exit 1
 

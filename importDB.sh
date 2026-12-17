@@ -1,5 +1,38 @@
 #!/bin/bash
 
+# Hilfe zuerst, bevor Configs gelesen oder Verbindungen geöffnet werden
+for ARG in "$@"; do
+    case "$ARG" in
+        -h|--help)
+            cat <<'HILFE'
+db-import: Dump in eine Datenbank importieren
+
+Nutzung:
+  db-import <ziel-umgebung> [datei] [optionen]
+  db-import ddev [datei] [optionen]     DDEV-Projekt im aktuellen Ordner
+  db-import decrypt [datei] [optionen]  nur entschlüsseln (wie db-decrypt)
+
+Ohne Datei erscheint eine Liste der Dumps (Enter = der neueste).
+Ohne --patch wird die Ziel-Datenbank komplett ersetzt.
+
+Optionen:
+  --from <umgebung>    Dumps dieser Umgebung zeigen (Standard: die der Ziel-Umgebung)
+  --latest             ohne Liste den neuesten Dump nehmen
+  --patch              nur die SQL-Befehle ausführen, DB wird nicht geleert
+  --gunzip             beim Entschlüsseln auch entpacken (nur bei decrypt)
+  --configs            vorhandene Umgebungen anzeigen
+  -h, --help           diese Hilfe
+
+Beispiele:
+  db-import update --from dev
+  db-import ddev --from live --latest
+  db-import stage aenderungen.sql --patch
+HILFE
+            exit 0
+            ;;
+    esac
+done
+
 # Optionen (--...) an beliebiger Stelle herausnehmen, danach gelten nur noch die Positionsparameter
 GUNZIP=0
 PATCH=0

@@ -1,5 +1,36 @@
 #!/bin/bash
 
+# Hilfe zuerst, bevor Configs gelesen oder Verbindungen geöffnet werden
+for ARG in "$@"; do
+    case "$ARG" in
+        -h|--help)
+            cat <<'HILFE'
+db-export: Datenbank als komprimierten Dump exportieren
+
+Nutzung:
+  db-export <umgebung> [optionen]
+  db-export ddev [optionen]          DDEV-Projekt im aktuellen Ordner
+
+Optionen:
+  --out <ordner>       Dump in diesen Ordner schreiben
+  --tables <a,b,c>     nur diese Tabellen exportieren (Teil-Dump)
+  --no-encrypt         nicht verschlüsseln, keine Rückfrage dazu
+  --dry-run            Trockenlauf
+  --stdout             Dump unkomprimiert auf die Standardausgabe (nicht mit --out, --dry-run, ddev)
+  --conf-dir <ordner>  Configs aus diesem Ordner verwenden
+  --configs            vorhandene Umgebungen anzeigen
+  -h, --help           diese Hilfe
+
+Beispiele:
+  db-export live
+  db-export ddev --out ~/dumps
+  db-export dev --tables pages,tt_content
+HILFE
+            exit 0
+            ;;
+    esac
+done
+
 # Optionen (--...) an beliebiger Stelle herausnehmen, danach gelten nur noch die Positionsparameter
 DRY_RUN=0
 NO_ENCRYPT=0
