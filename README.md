@@ -124,7 +124,7 @@ db-export ddev --tables pages,tt_content
 ```
 
 - Tabellennamen kommagetrennt ohne Leerzeichen (erlaubt: `A-Z a-z 0-9 _`). Gibt es eine Tabelle nicht, schlägt der Export fehl und es bleibt keine Datei liegen. Verschlüsselung, `--out` und `--stdout` funktionieren wie beim vollen Export.
-- **Dateiname:** `<Präfix>.tabellen-JJJJ-MM-TT-HH-MM-SS.sql.gz`. Ein Teil-Dump taucht dadurch nicht in der Importliste auf, zählt nicht für `--latest` und wird vom Housekeeping nicht angefasst.
+- **Dateiname:** `<Präfix>-JJJJ-MM-TT-HHUhr-tabellen.sql.gz`, bei weiteren Teil-Dumps in derselben Stunde `...-tabellen-2.sql.gz`, `-3` usw. Ein Teil-Dump taucht dadurch nicht in der Importliste auf, zählt nicht für `--latest` und wird vom Housekeeping nicht angefasst.
 - **Einspielen** nur mit `--patch`: `db-import dev <pfad-zur-datei> --patch` ersetzt die enthaltenen Tabellen und lässt alle anderen stehen. Ohne `--patch` bricht der Import ab, weil er sonst alle übrigen Tabellen löschen würde. Verschlüsselte Teil-Dumps vorher mit `db-decrypt` entschlüsseln.
 - Bei `ddev` läuft `mysqldump` im DB-Container (`ddev exec -s db`), weil `ddev export-db` keine Tabellenauswahl kennt.
 

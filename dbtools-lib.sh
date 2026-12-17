@@ -45,17 +45,28 @@ dump_file_name() {
     printf '%s-%sUhr.sql.gz' "$1" "$(date +%Y-%m-%d-%H)"
 }
 
-# Dateiname eines Teil-Dumps (exportDB.sh --tables): <Präfix>.tabellen-JJJJ-MM-TT-HH-MM-SS.sql.gz
-# Der Punkt hinter dem Präfix ist Absicht: so passt der Name nie auf "<Präfix>-*" (Importliste, --latest)
-# und nie auf das Muster des Housekeepings. Mit Sekunden, damit zwei Teil-Dumps mit verschiedenen
-# Tabellen in derselben Stunde einander nicht überschreiben.
+# Dateiname eines Teil-Dumps (exportDB.sh --tables) zum PREFIX $1 im Ordner $2:
+# <Präfix>-JJJJ-MM-TT-HHUhr-tabellen.sql.gz. Gibt es ihn schon (auch verschlüsselt), folgt -2, -3, ...,
+# damit zwei Teil-Dumps mit verschiedenen Tabellen in derselben Stunde einander nicht überschreiben.
+# Der Name passt auf "<Präfix>-*": Importliste und --latest sortieren ihn über is_partial_dump aus.
 partial_dump_file_name() {
-    printf '%s.tabellen-%s.sql.gz' "$1" "$(date +%Y-%m-%d-%H-%M-%S)"
+    local base n=2 name
+    base="$(dump_file_name "$1")"
+    base="${base%.sql.gz}-tabellen"
+    name="$base"
+    while [ -e "$2/${name}.sql.gz" ] || [ -e "$2/${name}.sql.gz.gpg" ]; do
+        name="${base}-${n}"
+        n=$((n + 1))
+    done
+    printf '%s.sql.gz' "$name"
 }
 
 # Ist $1 (Pfad oder Name) ein Teil-Dump?
 is_partial_dump() {
-    [[ "${1##*/}" =~ \.tabellen-[0-9]{4}(-[0-9]{2}){5}\.sql(\.gz(\.gpg)?)?$ ]]
+    local name="${1##*/}"
+    [[ "$name" =~ -[0-9]{4}(-[0-9]{2}){3}Uhr-tabellen(-[0-9]+)?\.sql(\.gz(\.gpg)?)?$ ]] && return 0
+    # frühere Namensform, solche Dateien können noch herumliegen
+    [[ "$name" =~ \.tabellen-[0-9]{4}(-[0-9]{2}){5}\.sql(\.gz(\.gpg)?)?$ ]]
 }
 
 # Der User-Ordner für eigene Configs (db-init-config legt ihn an)

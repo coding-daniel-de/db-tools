@@ -306,7 +306,7 @@ fi
 
 # Dateiname generieren
 if [ "${#TABLES[@]}" -gt 0 ]; then
-    FILE=$(partial_dump_file_name "$PREFIX")
+    FILE=$(partial_dump_file_name "$PREFIX" "$TARGET_DIR")
 else
     FILE=$(dump_file_name "$PREFIX")
 fi
