@@ -145,7 +145,12 @@ gather_dumps() {
     # Nur echte Dateien anbieten (-d verhindert, dass ls Unterordner wie x.sql/ aufklappt)
     DUMPS=()
     for CANDIDATE in "${CANDIDATES[@]}"; do
-        [ -f "$CANDIDATE" ] && DUMPS+=("$CANDIDATE")
+        [ -f "$CANDIDATE" ] || continue
+        # Teil-Dumps sind kein Stand der ganzen DB: nur bei decrypt und --patch anbieten
+        if [ "$ENV" != "decrypt" ] && [ "$PATCH" -eq 0 ] && is_partial_dump "$CANDIDATE"; then
+            continue
+        fi
+        DUMPS+=("$CANDIDATE")
     done
 }
 
@@ -447,6 +452,18 @@ fi
 # Prüfen, ob die Dump-Datei existiert
 if [ ! -f "$FILE" ]; then
     echo "Fehler: Dump-Datei '$FILE' wurde nicht gefunden!"
+    exit 1
+fi
+
+# Ein Teil-Dump (db-export --tables) darf nie als voller Import laufen, sonst würden alle übrigen
+# Tabellen der Ziel-DB gelöscht
+if [ "$ENV" != "decrypt" ] && [ "$PATCH" -eq 0 ] && is_partial_dump "$FILE"; then
+    echo "Fehler: '${FILE}' ist ein Teil-Dump (nur einzelne Tabellen). Ein normaler Import würde alle anderen Tabellen löschen!"
+    if [[ "$FILE" == *.gpg ]]; then
+        echo "Erst mit 'db-decrypt ${FILE}' entschlüsseln, dann: db-import ${ENV} <datei.sql.gz> --patch"
+    else
+        echo "Einspielen mit: db-import ${ENV} ${FILE} --patch"
+    fi
     exit 1
 fi
 

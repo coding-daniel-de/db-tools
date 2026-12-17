@@ -1,6 +1,10 @@
 #!/bin/bash
 echo "$*" > "$STUB_DDEV_ARGS"
 case "$1" in
+    exec)
+        [ -n "$STUB_DDEV_FAIL" ] && { echo "ddev: stub fehler" >&2; exit 1; }
+        printf -- '-- MariaDB dump\nCREATE TABLE ddev_part (id int);\n'
+        ;;
     export-db)
         [ -n "$STUB_DDEV_FAIL" ] && { echo "ddev: stub fehler" >&2; exit 1; }
         printf -- '-- MariaDB dump\nCREATE TABLE ddev_t (id int);\n' | gzip

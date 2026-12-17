@@ -25,6 +25,7 @@ _dbtools_complete() {
         opt="${entry%%:*}"; kind="${entry##*:}"
         if [ "$prev" = "$opt" ]; then
             case "$kind" in
+                none) ;;
                 dir) mapfile -t COMPREPLY < <(compgen -d -- "$cur") ;;
                 file) mapfile -t COMPREPLY < <(compgen -f -- "$cur") ;;
                 *) mapfile -t COMPREPLY < <(compgen -W "$(_dbtools_names "$kind")" -- "$cur") ;;
@@ -35,6 +36,7 @@ _dbtools_complete() {
         if [[ "$cur" == "${opt}="* ]]; then
             local val="${cur#*=}"
             case "$kind" in
+                none) return 0 ;;
                 dir) mapfile -t COMPREPLY < <(compgen -d -- "$val") ;;
                 file) mapfile -t COMPREPLY < <(compgen -f -- "$val") ;;
                 *) mapfile -t COMPREPLY < <(compgen -W "$(_dbtools_names "$kind")" -- "$val") ;;
@@ -77,7 +79,7 @@ _dbtools_complete() {
 }
 
 _dbtools_complete_export() {
-    _dbtools_complete db "ddev" "--dry-run --no-encrypt --out --configs --stdout --conf-dir" "--out:dir --conf-dir:dir"
+    _dbtools_complete db "ddev" "--dry-run --no-encrypt --out --configs --tables --stdout --conf-dir" "--out:dir --conf-dir:dir --tables:none"
 }
 _dbtools_complete_import() {
     _dbtools_complete db "ddev decrypt" "--from --latest --gunzip --patch --configs" "--from:db"

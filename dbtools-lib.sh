@@ -45,6 +45,19 @@ dump_file_name() {
     printf '%s-%sUhr.sql.gz' "$1" "$(date +%Y-%m-%d-%H)"
 }
 
+# Dateiname eines Teil-Dumps (exportDB.sh --tables): <Präfix>.tabellen-JJJJ-MM-TT-HH-MM-SS.sql.gz
+# Der Punkt hinter dem Präfix ist Absicht: so passt der Name nie auf "<Präfix>-*" (Importliste, --latest)
+# und nie auf das Muster des Housekeepings. Mit Sekunden, damit zwei Teil-Dumps mit verschiedenen
+# Tabellen in derselben Stunde einander nicht überschreiben.
+partial_dump_file_name() {
+    printf '%s.tabellen-%s.sql.gz' "$1" "$(date +%Y-%m-%d-%H-%M-%S)"
+}
+
+# Ist $1 (Pfad oder Name) ein Teil-Dump?
+is_partial_dump() {
+    [[ "${1##*/}" =~ \.tabellen-[0-9]{4}(-[0-9]{2}){5}\.sql(\.gz(\.gpg)?)?$ ]]
+}
+
 # Der User-Ordner für eigene Configs (db-init-config legt ihn an)
 user_conf_dir() {
     printf '%s\n' "${HOME}/db-tools-conf"

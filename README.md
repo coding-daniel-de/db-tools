@@ -114,6 +114,18 @@ Die Tabelle zeigt Name, Ziel (bei Umgebungen DB-Host/Name und Präfix, bei Serve
 
 Erstellt einen komprimierten Dump im Dump-Verzeichnis (siehe oben).
 
+#### Nur bestimmte Tabellen (`--tables`)
+
+```
+db-export live --tables tt_content,sys_file_reference,sys_file
+db-export ddev --tables pages,tt_content
+```
+
+- Tabellennamen kommagetrennt ohne Leerzeichen (erlaubt: `A-Z a-z 0-9 _`). Gibt es eine Tabelle nicht, schlägt der Export fehl und es bleibt keine Datei liegen. Verschlüsselung, `--out` und `--stdout` funktionieren wie beim vollen Export.
+- **Dateiname:** `<Präfix>.tabellen-JJJJ-MM-TT-HH-MM-SS.sql.gz`. Ein Teil-Dump taucht dadurch nicht in der Importliste auf, zählt nicht für `--latest` und wird vom Housekeeping nicht angefasst.
+- **Einspielen** nur mit `--patch`: `db-import dev <pfad-zur-datei> --patch` ersetzt die enthaltenen Tabellen und lässt alle anderen stehen. Ohne `--patch` bricht der Import ab, weil er sonst alle übrigen Tabellen löschen würde. Verschlüsselte Teil-Dumps vorher mit `db-decrypt` entschlüsseln.
+- Bei `ddev` läuft `mysqldump` im DB-Container (`ddev exec -s db`), weil `ddev export-db` keine Tabellenauswahl kennt.
+
 #### Verschlüsselung
 
 Vor dem Export fragt das Skript "Dump verschlüsseln? (y/N)". Im Terminal genügt dafür ein Tastendruck ohne Enter (Enter allein heißt `N`), bei umgeleiteter Eingabe (Pipe) wird wie bisher eine ganze Zeile gelesen. Bei `y` wird zweimal ein Passwort abgefragt und der Dump mit `gpg` symmetrisch (AES256, nur Passwort, kein Schlüssel) verschlüsselt. Die Datei bekommt die Endung `.gpg`, z. B. `project-dev-2026-09-20-14Uhr.sql.gz.gpg`.

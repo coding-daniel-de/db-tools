@@ -7,6 +7,8 @@ SHOW_CONFIGS=0
 OUT_DIR=""
 STDOUT_MODE=0
 CONF_DIR_ONLY=""
+TABLES_ARG=""
+TABLES_SET=0
 POSITIONAL=()
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -26,6 +28,19 @@ while [ $# -gt 0 ]; do
             fi
             OUT_DIR="$2"
             shift
+            ;;
+        --tables)
+            if [ -z "$2" ] || [[ "$2" == --* ]]; then
+                echo "Fehler: --tables braucht Tabellennamen (z. B. --tables pages,tt_content)!"
+                exit 1
+            fi
+            TABLES_SET=1
+            TABLES_ARG+="${TABLES_ARG:+,}$2"
+            shift
+            ;;
+        --tables=*)
+            TABLES_SET=1
+            TABLES_ARG+="${TABLES_ARG:+,}${1#--tables=}"
             ;;
         --stdout)
             STDOUT_MODE=1
@@ -56,6 +71,20 @@ while [ $# -gt 0 ]; do
     shift
 done
 set -- "${POSITIONAL[@]}"
+
+# --tables: kommagetrennte Tabellennamen. Enger Zeichensatz, weil die Namen als Argumente an mysqldump
+# gehen (bei ddev zusätzlich durch die Shell im Container).
+TABLES=()
+if [ "$TABLES_SET" -eq 1 ]; then
+    IFS=, read -r -a TABLES <<< "$TABLES_ARG"
+    [ "${#TABLES[@]}" -gt 0 ] || TABLES=("")
+    for TABLE in "${TABLES[@]}"; do
+        if ! [[ "$TABLE" =~ ^[A-Za-z0-9_]+$ ]]; then
+            echo "Fehler: Ungültiger Tabellenname '${TABLE}' in --tables (kommagetrennt ohne Leerzeichen, z. B. --tables pages,tt_content)!"
+            exit 1
+        fi
+    done
+fi
 
 # --stdout (für den zentralen Lauf von backupAll.sh als root): der Dump geht unkomprimiert und
 # unverschlüsselt auf die ursprüngliche Standardausgabe (fd 3), alle Meldungen auf stderr. Keine Datei,
@@ -90,12 +119,13 @@ fi
 # Hilfe-Text anzeigen, wenn der erste Parameter komplett fehlt
 if [ -z "$1" ]; then
     echo "Fehler: Bitte gib die Umgebung an!"
-    echo "Nutzung: $0 [umgebung | ddev] [--dry-run] [--no-encrypt] [--out ordner] [--configs] [--stdout] [--conf-dir ordner]"
+    echo "Nutzung: $0 [umgebung | ddev] [--dry-run] [--no-encrypt] [--out ordner] [--configs] [--tables a,b,c] [--stdout] [--conf-dir ordner]"
     echo "Beispiel: $0 dev"
     echo "Beispiel: $0 ddev              (DDEV-Projekt im aktuellen Ordner exportieren)"
     echo "Beispiel: $0 ddev --out ~/dumps    (dito, in einen anderen Ordner)"
     echo "Beispiel: $0 ddev --dry-run    (Befehl nur anzeigen, nicht ausführen)"
     echo "Beispiel: $0 dev --no-encrypt --out ~/backups    (ohne Rückfrage, in einen anderen Ordner)"
+    echo "Beispiel: $0 dev --tables pages,tt_content    (nur diese Tabellen exportieren)"
     echo "Beispiel: $0 --configs         (vorhandene Umgebungen anzeigen)"
     echo "Beispiel: $0 dev --stdout --conf-dir ~/db-tools-conf    (unkomprimierter Dump auf stdout, Config nur aus diesem Ordner)"
     echo
@@ -128,12 +158,15 @@ ask_new_password() {
 # DDEV liefert den Dump selbst gzip-komprimiert (ohne Sandbox-Kommentar in Zeile 1)
 # Mit --stdout kommt der Dump unkomprimiert (der Aufrufer komprimiert)
 dump_sql() {
-    if [ "$ENV" = "ddev" ]; then
+    if [ "$ENV" = "ddev" ] && [ "${#TABLES[@]}" -gt 0 ]; then
+        # ddev export-db kennt keine Tabellenauswahl, deshalb mysqldump im DB-Container
+        ddev exec -s db mysqldump --opt db "${TABLES[@]}" </dev/null | sed '1{/sandbox mode/d;}' | gzip
+    elif [ "$ENV" = "ddev" ]; then
         ddev export-db --gzip </dev/null
     elif [ "$STDOUT_MODE" -eq 1 ]; then
-        mysqldump -h "$DB_HOST" "${DB_PORT_ARGS[@]}" -u "$DB_USER" -v --opt "$DB_NAME" | tail -n +2
+        mysqldump -h "$DB_HOST" "${DB_PORT_ARGS[@]}" -u "$DB_USER" -v --opt "$DB_NAME" "${TABLES[@]}" | tail -n +2
     else
-        mysqldump -h "$DB_HOST" "${DB_PORT_ARGS[@]}" -u "$DB_USER" -v --opt "$DB_NAME" | tail -n +2 | gzip
+        mysqldump -h "$DB_HOST" "${DB_PORT_ARGS[@]}" -u "$DB_USER" -v --opt "$DB_NAME" "${TABLES[@]}" | tail -n +2 | gzip
     fi
 }
 
@@ -146,12 +179,13 @@ shell_quote() {
 # DDEV-Befehl so ausgeben, wie man ihn von Hand eingeben würde. gpg fragt das Passwort dabei
 # selbst ab (die Ausführung im Skript übergibt es dagegen über einen Dateideskriptor).
 ddev_command() {
-    local cmd=""
+    local cmd="" dump="ddev export-db --gzip"
+    [ "${#TABLES[@]}" -gt 0 ] && dump="ddev exec -s db mysqldump --opt db ${TABLES[*]} | sed '1{/sandbox mode/d;}' | gzip"
     [ -d "$TARGET_DIR" ] || cmd="mkdir -p $(shell_quote "$TARGET_DIR") && "
     if [ "$ENCRYPT" -eq 1 ]; then
-        cmd+="ddev export-db --gzip | gpg --symmetric --cipher-algo AES256 --compress-algo none -o $(shell_quote "${TARGET_DIR}/${FILE}")"
+        cmd+="${dump} | gpg --symmetric --cipher-algo AES256 --compress-algo none -o $(shell_quote "${TARGET_DIR}/${FILE}")"
     else
-        cmd+="ddev export-db --gzip > $(shell_quote "${TARGET_DIR}/${FILE}")"
+        cmd+="${dump} > $(shell_quote "${TARGET_DIR}/${FILE}")"
     fi
     echo "$cmd"
 }
@@ -240,7 +274,11 @@ if [ "$NO_ENCRYPT" -eq 0 ] && ask_yes_no "Dump verschlüsseln? (y/N): "; then
 fi
 
 # Dateiname generieren
-FILE=$(dump_file_name "$PREFIX")
+if [ "${#TABLES[@]}" -gt 0 ]; then
+    FILE=$(partial_dump_file_name "$PREFIX")
+else
+    FILE=$(dump_file_name "$PREFIX")
+fi
 if [ "$ENCRYPT" -eq 1 ]; then
     FILE="${FILE}.gpg"
 fi
